@@ -1,8 +1,11 @@
 # poli
 
-Tu aula virtual de ESPOL (Canvas) en la terminal, y como herramientas para el agente que tú uses: Claude Code,
-Codex, Cursor o cualquiera que hable MCP. Lee tus tareas, anuncios, notas, mensajes, calendario, foros y el
+El aula virtual de tu universidad (Canvas) en la terminal, y como herramientas para el agente que tú uses: Claude
+Code, Codex, Cursor o cualquiera que hable MCP. Lee tus tareas, anuncios, notas, mensajes, calendario, foros y el
 material de cada materia, baja los archivos y busca dentro de ellos.
+
+Sirve con cualquier universidad que use Canvas. Guarda una copia en tu computadora, así que tu agente responde
+aunque el aula esté lenta, y sabe qué cambió desde la última vez.
 
 Solo lee. No entrega, no publica y no cambia nada en el aula. Lo único que escribe es la renovación de tu propio
 token (abajo explico por qué).
@@ -17,21 +20,52 @@ uv tool install poli
 
 ## Conectar tu cuenta
 
-1. En el aula virtual: **Cuenta → Configuraciones → + Nuevo token de acceso**. Ponle cualquier propósito y copia
-   el token.
-2. Pégalo aquí (no se ve mientras lo pegas):
+1. En el aula virtual: **Cuenta → Configuración → + Nuevo token de acceso**. Ponle cualquier propósito, la fecha
+   de vencimiento más lejana que te deje, y copia el token.
+2. Corre `poli login`. Te pregunta tu universidad, la busca y te pide el token (no se ve mientras lo pegas):
 
    ```bash
    poli login
    ```
 
-Los tokens del aula de ESPOL vencen a la hora. `poli` crea uno nuevo antes de que venza el anterior y borra
-el viejo, y `login` deja programada esa renovación cada 10 minutos (un timer de systemd en Linux, un LaunchAgent en
-macOS). Si tu computadora pasa más de una hora apagada o dormida, la cadena se corta: creas otro token y corres
-`poli login` de nuevo. `poli estado` te dice cómo está.
+   ```text
+   ¿Cuál es tu universidad? universidad de los andes
+   Pega tu token de Canvas (uandes.instructure.com → Cuenta → Configuración → + Nuevo token de acceso):
+   ✓ Universidad de los Andes - Chile: token verificado y guardado.
+   ✓ Leí tus 6 materias.
+   ```
+
+   Si tu universidad no sale en la búsqueda, pasa la dirección que abres en el navegador:
+   `poli login --url https://canvas.tu-u.edu`.
+
+El token dura hasta la fecha que elegiste. Cuando venza, creas otro y corres `poli login` de nuevo.
+`poli estado` te dice cómo está.
+
+Algunas universidades no dejan que sus estudiantes creen tokens. Ahí `poli` todavía no sirve.
 
 Tu token vive en `~/.config/poli/token.env` (solo tú puedes leerlo) y nunca sale de tu computadora, salvo
 hacia el aula. `poli logout` lo borra del aula y de tu máquina.
+
+## Tu universidad tiene algo distinto
+
+Lo que `poli` sabe de una universidad en particular vive en un archivo de
+[`src/poli/universities/`](src/poli/universities/). Hace falta uno cuando la universidad no sale en la búsqueda o
+su aula se porta distinto. El de ESPOL es el modelo:
+
+```toml
+name = "ESPOL"
+aliases = ["Escuela Superior Politécnica del Litoral", "la poli"]
+canvas_url = "https://aulavirtual.espol.edu.ec"
+timezone = "America/Guayaquil"
+token_lifetime_minutes = 60
+```
+
+`token_lifetime_minutes` es para un aula que vence los tokens antes de la fecha que muestran (la de ESPOL, a la
+hora). Ahí `poli` crea uno nuevo antes de que venza el anterior y borra el viejo, y `login` deja programada esa
+renovación cada 10 minutos (un timer de systemd en Linux, un LaunchAgent en macOS). Si tu computadora pasa
+apagada o dormida más de ese tiempo, la cadena se corta y corres `poli login` de nuevo.
+
+Para agregar la tuya, copia ese archivo con el nombre de tu universidad y abre un pull request.
 
 ## Usarlo
 
@@ -70,8 +104,11 @@ Todo tiene un valor por defecto. Para cambiar algo, crea `~/.config/poli/config.
 
 ```toml
 [canvas]
-url = "https://aulavirtual.espol.edu.ec"
+url = "https://canvas.tu-u.edu"   # en vez de la universidad que eligió `poli login`
 cache_minutes = 10            # cuánto dura la copia local antes de volver a leer el aula
+
+[general]
+timezone = "America/Bogota"   # por defecto, la que tienes puesta en tu perfil del aula
 
 [material]
 max_file_mb = 200             # no baja archivos más grandes

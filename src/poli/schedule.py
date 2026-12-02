@@ -1,7 +1,7 @@
 """Run `poli renovar` every 10 minutes: a systemd user timer on Linux, a LaunchAgent on macOS.
 
-ESPOL's tokens die an hour after they were made, so a computer asleep or off for an hour cuts the chain:
-the next `poli login` starts a new one.
+Only for a university whose Canvas kills tokens early (`cfg.token_lifetime`): a computer asleep or off for longer
+than that lifetime cuts the chain, and the next `poli login` starts a new one.
 """
 
 from __future__ import annotations

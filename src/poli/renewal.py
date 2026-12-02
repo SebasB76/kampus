@@ -1,12 +1,15 @@
-"""Keep ESPOL's one-hour Canvas personal tokens alive without touching course data.
+"""Keep a personal token alive on a Canvas that kills tokens early, without touching course data.
 
-`maintain` must run more often than every hour (`poli renovar --instalar` schedules it every 10 minutes);
-every CLI command and MCP call also runs it, which costs no request while the token is younger than 40 minutes.
+Most universities leave a token alone until the expiry the student chose: there `cfg.token_lifetime` is None and
+nothing here runs beyond verifying and saving the token. A university pack (or `[canvas] token_lifetime_minutes`)
+sets it where Canvas expires tokens sooner, like ESPOL's, whose legacy User-Generated developer key silently
+expires each token after an hour.
 
-The legacy User-Generated developer key on ESPOL's Canvas silently expires each token
-after an hour. This manager creates a verified successor before then, swaps it into the
+`maintain` must then run more often than that lifetime (`poli renovar --instalar` schedules it every 10 minutes);
+every CLI command and MCP call also runs it, which costs no request while the token is younger than two thirds of
+its lifetime. This manager creates a verified successor before then, swaps it into the
 gitignored secrets file atomically, and deletes superseded tokens only after the swap.
-One predecessor is retained briefly as a probe: if it still works after 70 minutes, the
+One predecessor is retained briefly as a probe: if it still works 10 minutes past the lifetime, the
 server-side bug was fixed and automatic renewal disables itself. Renewal tokens left
 behind by an interrupted run are swept after the next successful swap. Once Canvas refuses
 the current token itself, the chain is cut: that is recorded and Canvas is left alone until
@@ -35,8 +38,7 @@ DISABLED = "canvas_renewal_disabled"
 PROBE_TOKEN_KEY = "CANVAS_TOKEN_PROBE"
 PURPOSE = "poli (renovación automática)"
 
-RENEW_AFTER = timedelta(minutes=40)
-PROBE_AFTER = timedelta(minutes=70)
+PROBE_MARGIN = timedelta(minutes=10)
 PERMANENT_EXPIRY = timedelta(days=119)
 TIMEOUT = (10, 30)
 
@@ -75,6 +77,8 @@ def reseed(cfg: CoreConfig, token: str, now: datetime) -> RenewalResult:
 
 def maintain(cfg: CoreConfig, now: datetime, *, wait: bool = True) -> RenewalResult | None:
     """One renewal pass under the lock; None when another pass holds it and `wait` is off."""
+    if cfg.token_lifetime is None:
+        return RenewalResult()
     conn = connect(cfg.db_path)
     try:
         with file_lock(cfg.data_dir, "renewal.lock", wait=wait) as locked:
@@ -99,6 +103,9 @@ class TokenRenewal:
         self.now = now
         self.api = cfg.canvas_url.rstrip("/") + "/api/v1"
         self.host = urlsplit(cfg.canvas_url).netloc
+        lifetime = cfg.token_lifetime or timedelta(0)
+        self.renew_after = lifetime * 2 / 3
+        self.probe_after = lifetime + PROBE_MARGIN
 
     def maintain(self, *, force: bool = False) -> RenewalResult:
         values = load_secret_values()
@@ -126,7 +133,7 @@ class TokenRenewal:
 
         tracked = get_meta(self.conn, CURRENT_FINGERPRINT)
         created = timefmt.parse(get_meta(self.conn, CURRENT_CREATED)) if tracked == fingerprint else None
-        if created is not None and not force and self.now - created < RENEW_AFTER:
+        if created is not None and not force and self.now - created < self.renew_after:
             return RenewalResult()
 
         old_id = self._integer(get_meta(self.conn, CURRENT_ID)) if tracked == fingerprint else None
@@ -169,6 +176,8 @@ class TokenRenewal:
         delete_meta(self.conn, CURRENT_FINGERPRINT, CURRENT_CREATED, CURRENT_ID,
                     PROBE_CREATED, PROBE_ID, DISABLED, REFUSED_KEY)
         self.conn.commit()
+        if self.cfg.token_lifetime is None:
+            return RenewalResult()
         try:
             return self.maintain(force=True)
         except RenewalError as exc:
@@ -177,7 +186,7 @@ class TokenRenewal:
     def _check_probe(self, values: dict[str, str], current: str) -> RenewalResult | None:
         probe = values.get(PROBE_TOKEN_KEY, "")
         born = timefmt.parse(get_meta(self.conn, PROBE_CREATED))
-        if not probe or born is None or self.now - born < PROBE_AFTER:
+        if not probe or born is None or self.now - born < self.probe_after:
             return None
         response = self._request("GET", "/users/self", probe)
         probe_id = self._integer(get_meta(self.conn, PROBE_ID))
@@ -218,8 +227,9 @@ class TokenRenewal:
                                response.status_code)
 
     def revoke(self) -> int:
-        """`poli logout`: each token this machine holds revokes itself, the probe first. ESPOL's Canvas answers 404 to
-        every token listing, so a token is reached through itself, not by id. Best-effort; returns how many went."""
+        """`poli logout`: each token this machine holds revokes itself, the probe first. Some Canvas (ESPOL's) answer
+        404 to every token listing, so a token is reached through itself, not by id. Best-effort; returns how many
+        went."""
         values = load_secret_values()
         deleted = 0
         for token in dict.fromkeys(v for v in (values.get(PROBE_TOKEN_KEY), values.get("CANVAS_TOKEN")) if v):
@@ -227,7 +237,7 @@ class TokenRenewal:
             try:
                 response = self._request("DELETE", url, token)
             except RenewalError:
-                continue  # what is left dies with Canvas' hour
+                continue  # what is left dies with its own expiry
             deleted += response.status_code in (200, 204)
         return deleted
 
@@ -264,7 +274,7 @@ class TokenRenewal:
             try:
                 self._delete(token, token_id)
             except RenewalError:
-                pass  # orphans still die with Canvas' hour; the next renewal retries
+                pass  # orphans still die with their lifetime; the next renewal retries
 
     def _delete(self, current: str, token_id: int) -> None:
         response = self._request("DELETE", f"/users/self/tokens/{token_id}", current)

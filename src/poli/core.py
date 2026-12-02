@@ -1,4 +1,4 @@
-"""Reusable, read-only core for the ESPOL aula virtual (Canvas LMS).
+"""Reusable, read-only core for a university's Canvas LMS (the aula virtual).
 
 It holds the GET-only Canvas client, the local SQLite store and its sync, material
 download/indexing, and read-side queries; the CLI and the MCP server both build on it.

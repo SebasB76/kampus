@@ -1,6 +1,7 @@
 """A local Canvas that serves the synthetic fixtures under fixtures/canvas/ the way the aula does: Bearer auth,
 personal-token creation and deletion (no listing: ESPOL's
-Canvas answers 404 to it), `Link` pagination (2 items per page, so the client must follow it),
+Canvas answers 404 to it), the public school directory the mobile app searches (it lists two schools,
+this Canvas under two hosts), `Link` pagination (2 items per page, so the client must follow it),
 `X-Rate-Limit-Remaining`, one 429 to exercise the backoff, and file downloads. Any other write answers 405.
 """
 
@@ -19,6 +20,7 @@ DOWNLOADS = {5001: "capitulo-3-derivadas.pdf", 5005: "capitulo-3-derivadas.pdf",
              5010: "silabo-matg1049.pdf", 5301: "silabo-matg1049.pdf", 5102: "lectura-vectores-escaneada.pdf",
              6101: "taller-2-especificacion.pdf", 6102: "plantilla-taller.doc", 5006: "taller-2-especificacion.pdf"}
 THROTTLE_ONCE = "/api/v1/courses/102/assignments"
+SCHOOLS = ("Universidad de Ejemplo", "Universidad del Norte")
 EMPTY_UNLESS_GIVEN = re.compile(r"courses/\d+/(students/submissions|users|forums)|calendar_events|conversations"
                                 r"|users/self/groups|planner/items")
 
@@ -147,11 +149,19 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         canvas, url = self.canvas, urlsplit(self.path)
+        if url.path == "/api/v1/accounts/search":  # the directory asks for no token
+            words = dict(parse_qsl(url.query)).get("name", "").lower()
+            domains = (canvas.base, canvas.base.replace("127.0.0.1", "localhost"))
+            return self._json(200, [{"id": i, "name": name, "domain": domain, "authentication_provider": None}
+                                    for i, (name, domain) in enumerate(zip(SCHOOLS, domains), start=1)
+                                    if words in name.lower()])
         if not self._authorized():
             return self._json(401, {"errors": [{"message": "Invalid access token."}]})
         quota = {"X-Rate-Limit-Remaining": "599.12"}
         if url.path == "/api/v1/users/self":
             return self._json(200, {"id": 42, "name": "Estudiante E2E"}, quota)
+        if url.path == "/api/v1/users/self/profile":
+            return self._json(200, {"id": 42, "name": "Estudiante E2E", "time_zone": "America/Bogota"}, quota)
         if url.path.startswith("/files/") and url.path.endswith("/download"):
             name = DOWNLOADS.get(int(url.path.split("/")[2]))
             if not name:

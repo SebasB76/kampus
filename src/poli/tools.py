@@ -9,8 +9,8 @@ from poli.canvas import CanvasError
 from poli.config import ConfigError, now_utc
 from poli.mcp import Server, Tool, ToolError
 
-INSTRUCTIONS = """Read-only access to the user's ESPOL aula virtual (Canvas). Answer the student in Spanish unless they
-write in another language, and link each item's `url`. `course` filters accept any fragment of a course's name or
+INSTRUCTIONS = """Read-only access to the student's courses at {university}, through its Canvas ("the aula"). Answer in
+the language the student writes in, and link each item's `url`. `course` filters accept any fragment of a course's name or
 code, ignoring accents and case. Search only covers downloaded files: find a document with `list_files`, then
 `download_files` it before `search_material` or `read_file`. Nothing here can submit or post on Canvas: when asked,
 tell the student to do it themselves at the item's `url`."""
@@ -109,7 +109,7 @@ def build(aula: Aula) -> Server:
     ]
     for tool in tools:
         tool.read_only = tool.name not in ("download_files", "sync")
-    return Server("poli", __version__, tools, INSTRUCTIONS, before_call=lambda: keep_alive(aula))
+    return Server("poli", __version__, tools, INSTRUCTIONS.format(university=aula.cfg.university), before_call=lambda: keep_alive(aula))
 
 
 def keep_alive(aula: Aula) -> None:

@@ -1,4 +1,4 @@
-"""Tools for an ESPOL student's aula virtual (Canvas), for any agent: a CLI and an MCP server."""
+"""A student's university Canvas (the aula virtual) for any agent: a CLI and an MCP server."""
 
 from poli.core import (CATALOG_BUDGET, PAUSED_KEY, REFUSED_KEY, Aula, CanvasClient, CoreConfig, load_config,
                              token_fingerprint)

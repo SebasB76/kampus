@@ -1,0 +1,7 @@
+name = "ESPOL"
+aliases = ["Escuela Superior Politécnica del Litoral", "la poli"]
+canvas_url = "https://aulavirtual.espol.edu.ec"
+timezone = "America/Guayaquil"
+# This Canvas kills every personal token an hour after it was made, whatever expiry it shows:
+# poli creates a successor before then and deletes the old one.
+token_lifetime_minutes = 60

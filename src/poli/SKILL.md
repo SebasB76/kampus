@@ -1,12 +1,12 @@
 ---
 name: poli
-description: The user's ESPOL aula virtual (Canvas, aulavirtual.espol.edu.ec) through the `poli` CLI - pending assignments by due date, announcements, grades, professors' messages, calendar, forums, course files (list, download, read page by page) and full-text search over downloaded material. Use when the user asks about their ESPOL courses, deadlines, "qué tengo pendiente", announcements, grades, or wants to study from course material ("bájate el PDF de la semana 3 de Cálculo y explícame el ejercicio 4").
+description: The user's university courses in Canvas (their aula virtual) through the `poli` CLI - pending assignments by due date, announcements, grades, professors' messages, calendar, forums, course files (list, download, read page by page) and full-text search over downloaded material. Use when the user asks about their university courses, deadlines, "qué tengo pendiente", announcements, grades, or wants to study from course material ("bájate el PDF de la semana 3 de Cálculo y explícame el ejercicio 4").
 ---
 
-# poli: the user's ESPOL aula virtual
+# poli: the user's university Canvas
 
-`poli` only reads Canvas; nothing can submit, post or change anything there. Reply in Spanish unless the
-user writes in another language. Always pass `--json` and parse the output.
+`poli` only reads Canvas; nothing can submit, post or change anything there. Reply in the language the user
+writes in. Always pass `--json` and parse the output.
 
 | Need | Command |
 |---|---|
@@ -24,7 +24,7 @@ user writes in another language. Always pass `--json` and parse the output.
 | Links outside the aula | `poli enlaces --json` |
 | Search downloaded material | `poli buscar "regla de la cadena" --json` (`--curso ... -n 8`) |
 | Read the aula now | `poli sincronizar --json` |
-| Token state | `poli estado --json` |
+| Which university, and the token's state | `poli estado --json` |
 
 `--curso` matches any fragment of a course's name or code, ignoring accents and case. Data refreshes on its own
 when older than 10 minutes, falling back to the saved copy when the aula can't be read.
@@ -44,5 +44,6 @@ when older than 10 minutes, falling back to the saved copy when the aula can't b
 
 - Never try to submit, post or message on Canvas. If asked, tell the user to do it at the item's `url`.
 - Never read `~/.config/poli/token.env` or call the Canvas API with curl; use `poli`.
-- When a command says the token expired or the chain was cut, tell the user to create a new token in the aula
-  and run `poli login` themselves: it asks for the token in a hidden prompt.
+- When a command says the token expired or was refused, or that no university was chosen yet, tell the user to
+  run `poli login` themselves (with a new token from the aula when it expired): it asks for the token in a hidden
+  prompt.

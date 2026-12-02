@@ -1,4 +1,6 @@
-"""The student's path through the installed `poli` command, against a local Canvas (fake_canvas.py):
+"""The student's path through the installed `poli` command, against a local Canvas (fake_canvas.py).
+
+`test_student_path`, at a university whose Canvas kills tokens after an hour (ESPOL's):
 
 1. `login` takes a hand-made token, verifies it and starts the renewal chain.
 2. `tareas`, `notas`, `archivos bajar` and `buscar` answer in JSON with English keys.
@@ -8,6 +10,11 @@
 5. When the aula refuses the current token, `renovar` and `estado` say the chain was cut, and a new `login`
    revives it; `logout` deletes the chain's tokens from the aula and the token file.
 Canvas only ever sees GETs, plus the token endpoints.
+
+`test_any_university`, at a university poli has no pack for: nothing answers before `login`; `login --universidad`
+finds its Canvas in the school directory (and lists the matches when the words fit several), keeps the hand-made
+token as it is, takes the time zone from the student's Canvas profile and creates no token; reads and the MCP
+server work, `renovar` has nothing to do, and `logout` revokes that one token.
 """
 
 from __future__ import annotations
@@ -31,11 +38,15 @@ def at(minutes: int) -> str:
 
 
 class Student:
-    def __init__(self, tmp: Path, canvas: FakeCanvas):
+    def __init__(self, tmp: Path, canvas: FakeCanvas, *, token_lifetime_minutes: int | None = None):
         self.home = tmp / "config"
         self.home.mkdir()
-        (self.home / "config.toml").write_text(f'[canvas]\nurl = "{canvas.base}"\n', encoding="utf-8")
-        self.env = {**os.environ, "POLI_HOME": str(self.home), "POLI_DATA": str(tmp / "data")}
+        if token_lifetime_minutes:
+            (self.home / "config.toml").write_text(
+                f'[canvas]\nurl = "{canvas.base}"\ntoken_lifetime_minutes = {token_lifetime_minutes}\n'
+                '[general]\ntimezone = "America/Guayaquil"\n', encoding="utf-8")
+        self.env = {**os.environ, "POLI_HOME": str(self.home), "POLI_DATA": str(tmp / "data"),
+                    "POLI_DIRECTORY": canvas.base}
 
     def run(self, *args: str, minutes: int = 0, stdin: str = "", ok: bool = True) -> subprocess.CompletedProcess:
         done = subprocess.run([CLI, *args], input=stdin, capture_output=True, text=True, timeout=120,
@@ -43,8 +54,8 @@ class Student:
         assert (done.returncode == 0) == ok, f"{args}: {done.returncode}\n{done.stdout}\n{done.stderr}"
         return done
 
-    def json(self, *args: str, minutes: int = 0, ok: bool = True):
-        return json.loads(self.run(*args, "--json", minutes=minutes, ok=ok).stdout)
+    def json(self, *args: str, minutes: int = 0, stdin: str = "", ok: bool = True):
+        return json.loads(self.run(*args, "--json", minutes=minutes, stdin=stdin, ok=ok).stdout)
 
     def token(self) -> str:
         for line in (self.home / "token.env").read_text(encoding="utf-8").splitlines():
@@ -55,10 +66,10 @@ class Student:
 
 def test_student_path(tmp_path):
     with FakeCanvas(MANUAL) as canvas:
-        s = Student(tmp_path, canvas)
+        s = Student(tmp_path, canvas, token_lifetime_minutes=60)
 
         done = s.run("login", "--stdin", "--sin-programar", stdin=MANUAL + "\n")
-        assert "Token verificado y guardado" in done.stdout, done.stdout
+        assert "token verificado y guardado" in done.stdout, done.stdout
         first = s.token()
         assert first != MANUAL and first.startswith("7~"), "login starts the chain with a successor"
         assert oct((s.home / "token.env").stat().st_mode & 0o777) == "0o600"
@@ -124,3 +135,42 @@ def test_student_path(tmp_path):
 
         others = [w for w in canvas.writes if not w[1].startswith(("/api/v1/users/self/tokens", "/login/oauth2/token"))]
         assert not others, f"only the token endpoints may be written: {others}"
+
+
+def test_any_university(tmp_path):
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        assert "poli login" in s.run("tareas", ok=False).stderr
+
+        several = s.run("login", "--universidad", "universidad", "--stdin", stdin=MANUAL + "\n", ok=False)
+        assert "Universidad de Ejemplo" in several.stderr and "Universidad del Norte" in several.stderr
+        assert "No encontré" in s.run("login", "--universidad", "hogwarts", "--stdin", stdin=MANUAL + "\n",
+                                      ok=False).stderr
+        assert not (s.home / "token.env").exists()
+
+        done = s.json("login", "--universidad", "ejemplo", "--stdin", stdin=MANUAL + "\n")
+        assert done["university"] == "Universidad de Ejemplo" and done["canvas_url"] == canvas.base, done
+        assert done["timezone"] == "America/Bogota" and done["courses"], done
+        assert s.token() == MANUAL, "this Canvas keeps tokens until their own expiry: the hand-made one stays"
+        status = s.json("estado")
+        assert status["university"] == "Universidad de Ejemplo" and status["token_saved"]
+        assert not status["renews"] and not status["chain_cut"] and status["schedule"] is None
+
+        assert s.json("tareas") and s.json("notas")
+        assert s.json("renovar", minutes=300) == {"renewed": False, "chain_cut": False, "needed": False}
+        assert s.json("tareas", "--actualizar", minutes=300) and s.token() == MANUAL
+
+        mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, env={**s.env, "POLI_NOW": at(301)})
+        requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "list_courses", "arguments": {}}}]
+        out, _ = mcp.communicate("\n".join(json.dumps(r) for r in requests) + "\n", timeout=120)
+        replies = {r["id"]: r for r in map(json.loads, out.splitlines())}
+        assert "Universidad de Ejemplo" in replies[1]["result"]["instructions"]
+        assert not replies[2]["result"]["isError"] and json.loads(replies[2]["result"]["content"][0]["text"])
+
+        assert not canvas.writes, f"no token is created where none is needed: {canvas.writes}"
+        assert s.json("logout", minutes=302)["revoked"] == 1
+        assert not canvas.valid and canvas.writes == [("DELETE", "/login/oauth2/token")]

@@ -1,6 +1,7 @@
-"""`poli`: your ESPOL aula virtual (Canvas) from the terminal, or as tools for any agent.
+"""`poli`: your university's Canvas (the aula virtual) from the terminal, or as tools for any agent.
 
-    poli login                    paste a Canvas token; it is kept alive from then on
+    poli login                    pick your university and paste a Canvas token
+                                  (--universidad "nombre" or --url https://canvas.tu-u.edu skip the question)
     poli estado                   the token, its renewal, and the last read of the aula
     poli renovar [--instalar | --quitar]
     poli logout
@@ -24,9 +25,13 @@ import logging
 import sys
 from importlib import resources
 
-from poli import Aula, materials, ocr, queries, renewal, schedule, search, timefmt
-from poli.canvas import CanvasError
-from poli.config import ConfigError, load_config, now_utc, secrets_path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from poli import Aula, materials, ocr, queries, renewal, schedule, search, timefmt, universities
+from poli.canvas import CanvasClient, CanvasError
+from poli.config import (ConfigError, canvas_token, load_config, now_utc, save_university, saved_university,
+                         secrets_path)
 from poli.store import connect
 
 
@@ -47,13 +52,16 @@ def _common() -> argparse.ArgumentParser:
 def build_parser() -> argparse.ArgumentParser:
     common = _common()
     parser = argparse.ArgumentParser(prog="poli", parents=[common],
-                                     description="Tu aula virtual de ESPOL desde la terminal o desde tu agente.")
+                                     description="El aula virtual (Canvas) de tu universidad desde la terminal o desde tu agente.")
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="comando")
 
-    p = sub.add_parser("login", parents=[common], help="guardar un token de Canvas y mantenerlo vivo")
+    p = sub.add_parser("login", parents=[common], help="elegir tu universidad y guardar un token de Canvas")
+    where = p.add_mutually_exclusive_group()
+    where.add_argument("--universidad", dest="university", help="nombre de tu universidad, para no preguntarlo")
+    where.add_argument("--url", help="dirección del Canvas de tu universidad, ej. https://canvas.tu-u.edu")
     p.add_argument("--stdin", action="store_true", help="leer el token de la entrada estándar en vez de preguntarlo")
     p.add_argument("--sin-programar", dest="no_schedule", action="store_true",
-                   help="no instalar la renovación automática cada 10 minutos")
+                   help="no instalar la renovación automática (solo donde el aula vence los tokens antes de tiempo)")
     sub.add_parser("logout", parents=[common], help="borrar tus tokens del aula y de esta máquina")
     sub.add_parser("estado", parents=[common], help="cómo está el token y su renovación")
     p = sub.add_parser("renovar", parents=[common], help="renovar el token ahora (lo que corre cada 10 minutos)")
@@ -318,18 +326,22 @@ def render_ocr(data) -> str:
 
 
 def render_status(data) -> str:
-    lines = []
+    lines = [f"Universidad: {data['university']} ({data['canvas_url']})"]
     if not data["token_saved"]:
-        return "No tienes un token guardado. Corre `poli login`."
+        return lines[0] + "\nNo tienes un token guardado. Corre `poli login`."
     if data["chain_cut"]:
-        lines.append("❌ El aula rechazó tu token: la cadena se cortó. Crea uno nuevo y corre `poli login`.")
+        lines.append("❌ El aula rechazó tu token. Crea uno nuevo y corre `poli login`.")
+    elif not data["renews"]:
+        lines.append("✓ Token guardado. Dura hasta la fecha que elegiste al crearlo; no hace falta renovarlo.")
     elif data["server_fixed"]:
-        lines.append("✓ Token guardado. El aula ya no vence los tokens a la hora: no hace falta renovarlo.")
+        lines.append("✓ Token guardado. El aula ya no vence los tokens antes de tiempo: no hace falta renovarlo.")
     elif data["renewed_at"]:
-        lines.append(f"✓ Token renovado {timefmt.human(data['renewed_at'], data['tz'])}; se renueva a los 40 minutos.")
+        lines.append(f"✓ Token renovado {timefmt.human(data['renewed_at'], data['tz'])}; "
+                     f"se renueva a los {data['renew_after_minutes']} minutos.")
     else:
         lines.append("⚠ Token guardado, pero todavía no se ha renovado nunca: corre `poli renovar`.")
-    lines.append(f"Renovación automática: {data['schedule'] or 'no instalada (`poli renovar --instalar`)'}")
+    if data["renews"]:
+        lines.append(f"Renovación automática: {data['schedule'] or 'no instalada (`poli renovar --instalar`)'}")
     lines.append(f"Última lectura del aula: {timefmt.human(data['last_sync'], data['tz']) if data['last_sync'] else 'nunca'}")
     return "\n".join(lines)
 
@@ -340,7 +352,7 @@ def render_renewal(result: renewal.RenewalResult | None) -> str:
     if result.chain_cut:
         return "❌ El aula rechazó tu token: la cadena se cortó. Crea uno nuevo y corre `poli login`."
     if result.server_fixed:
-        return "✓ El aula ya no vence los tokens a la hora; la renovación se apagó sola."
+        return "✓ El aula ya no vence los tokens antes de tiempo; la renovación se apagó sola."
     if result.renewal_error:
         return f"Token guardado, pero renovarlo falló esta vez ({result.renewal_error}). Se reintenta en la próxima pasada."
     return "✓ Token renovado." if result.renewed else "✓ El token sigue fresco; no hizo falta renovarlo."
@@ -386,27 +398,98 @@ def _parse_range(value: str | None) -> tuple[int | None, int | None]:
     return int(first), int(last or first)
 
 
-def account(args) -> int:
-    """login, logout, estado and renovar: the token and its renewal."""
-    as_json = getattr(args, "json", False)
-    cfg = load_config()
-    if args.cmd == "login":
-        token = sys.stdin.readline() if args.stdin else getpass.getpass(
-            "Pega tu token de Canvas (aulavirtual → Cuenta → Configuraciones → + Nuevo token de acceso): ")
-        result = renewal.reseed(cfg, token, now_utc())
-        note = "" if args.no_schedule else "\n" + schedule.install()
-        aula = Aula(cfg=cfg, explicit=True)
+def _ask(prompt: str) -> str:
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
+    return sys.stdin.readline().strip()
+
+
+def choose_university(args) -> universities.University | None:
+    """The university this login is for; None keeps the one already saved."""
+    if args.url:
         try:
-            courses = aula.sync().courses
-        except CanvasError as exc:
-            courses, note = None, note + f"\n⚠ No pude leer el aula todavía ({exc})."
-        finally:
-            aula.close()
-        read = f"\n✓ Leí tus {courses} materias." if courses is not None else ""
-        _out({"saved": True, "renewed": result.renewed, "renewal_error": result.renewal_error or None,
-              "courses": courses}, as_json,
-             lambda d: f"✓ Token verificado y guardado en {secrets_path()}.\n{render_renewal(result)}{read}{note}")
-        return 0
+            url = universities.normalize_url(args.url)
+        except ValueError:
+            raise UsageError(f"No entiendo esa dirección: {args.url}") from None
+        return universities.by_url(url) or universities.University(name=urlsplit(url).netloc, canvas_url=url)
+    words = args.university
+    if not words:
+        try:
+            load_config()
+            return None
+        except ConfigError:
+            pass
+        if args.stdin:
+            raise UsageError("Dime tu universidad: `poli login --universidad \"nombre\"` o `--url https://…`.")
+        words = _ask("¿Cuál es tu universidad? ")
+    try:
+        found = universities.search(words)
+    except universities.DirectoryError as exc:
+        raise UsageError(f"{exc} Pasa la dirección de tu Canvas con `--url https://…`.") from None
+    if not found:
+        raise UsageError(f"No encontré «{words}». Prueba con otro nombre, o pasa la dirección de tu Canvas "
+                         "(la que abres en el navegador) con `--url https://…`.")
+    if len(found) == 1:
+        return found[0]
+    listing = "\n".join(f"  {i}. {u.name} ({u.host})" for i, u in enumerate(found, start=1))
+    if args.stdin:
+        raise UsageError(f"«{words}» coincide con varias; repite con `--url`:\n{listing}")
+    answer = _ask(f"{listing}\n¿Cuál es? (1-{len(found)}) ")
+    if not answer.isdigit() or not 1 <= int(answer) <= len(found):
+        raise UsageError("No elegiste ninguna; corre `poli login` otra vez.")
+    return found[int(answer) - 1]
+
+
+def _profile_timezone(cfg) -> str | None:
+    """The time zone the student set in Canvas, when it is one this computer knows."""
+    try:
+        name = str(CanvasClient(cfg.canvas_url, canvas_token()).get("users/self/profile").get("time_zone") or "")
+        ZoneInfo(name)
+    except (CanvasError, AttributeError, KeyError, ValueError):  # a hidden profile or an unknown zone leaves UTC
+        return None
+    return name
+
+
+def login(args) -> int:
+    as_json = getattr(args, "json", False)
+    chosen = choose_university(args)
+    if chosen is not None:
+        save_university(chosen.canvas_url, chosen.name, chosen.timezone)
+    cfg = load_config()
+    try:
+        token = sys.stdin.readline() if args.stdin else getpass.getpass(
+            f"Pega tu token de Canvas ({urlsplit(cfg.canvas_url).netloc} → Cuenta → Configuración → "
+            "+ Nuevo token de acceso): ")
+    except EOFError:
+        token = ""
+    result = renewal.reseed(cfg, token, now_utc())
+    if not saved_university().get("timezone") and (zone := _profile_timezone(cfg)):
+        save_university(cfg.canvas_url, cfg.university, zone)
+        cfg = load_config()
+    renews = cfg.token_lifetime is not None
+    note = "\n" + schedule.install() if renews and not args.no_schedule else ""
+    aula = Aula(cfg=cfg, explicit=True)
+    try:
+        courses = aula.sync().courses
+    except CanvasError as exc:
+        courses, note = None, note + f"\n⚠ No pude leer el aula todavía ({exc})."
+    finally:
+        aula.close()
+    read = f"\n✓ Leí tus {courses} materias." if courses is not None else ""
+    kept = (render_renewal(result) if renews
+            else "✓ Dura hasta la fecha que elegiste al crearlo; cuando venza, crea otro y corre `poli login`.")
+    _out({"saved": True, "university": cfg.university, "canvas_url": cfg.canvas_url, "timezone": str(cfg.tz),
+          "renewed": result.renewed, "renewal_error": result.renewal_error or None, "courses": courses}, as_json,
+         lambda d: f"✓ {cfg.university}: token verificado y guardado en {secrets_path()}.\n{kept}{read}{note}")
+    return 0
+
+
+def account(args) -> int:
+    """login, logout, estado and renovar: the university, the token and its renewal."""
+    as_json = getattr(args, "json", False)
+    if args.cmd == "login":
+        return login(args)
+    cfg = load_config()
     if args.cmd == "logout":
         deleted = renewal.revoke(cfg, now_utc()) if _token_saved() else 0
         secrets_path().unlink(missing_ok=True)
@@ -415,6 +498,10 @@ def account(args) -> int:
              lambda d: f"Listo: borré {deleted} token(s) del aula y el token de esta máquina. {removed}")
         return 0
     if args.cmd == "renovar":
+        if cfg.token_lifetime is None:
+            _out({"renewed": False, "chain_cut": False, "needed": False}, as_json,
+                 lambda d: "Tu aula no vence los tokens antes de tiempo: no hay nada que renovar.")
+            return 0
         if args.install:
             message = schedule.install()
             _out({"schedule": schedule.installed()}, as_json, lambda d: message)
@@ -434,7 +521,9 @@ def account(args) -> int:
         conn.close()
     saved = _token_saved()
     fingerprint = renewal.token_fingerprint(renewal.load_secret_values().get("CANVAS_TOKEN", "")) if saved else None
-    data = {"token_saved": saved,
+    data = {"university": cfg.university, "canvas_url": cfg.canvas_url, "token_saved": saved,
+            "renews": cfg.token_lifetime is not None,
+            "renew_after_minutes": int(cfg.token_lifetime.total_seconds() * 2 / 3 // 60) if cfg.token_lifetime else None,
             "chain_cut": saved and meta.get(renewal.REFUSED_KEY) == fingerprint,
             "server_fixed": meta.get(renewal.DISABLED) == "server-fixed",
             "renewed_at": meta.get(renewal.CURRENT_CREATED) if meta.get(renewal.CURRENT_FINGERPRINT) == fingerprint
