@@ -1,7 +1,7 @@
 [project]
 name = "poli"
 version = "0.1.0"
-description = "El aula virtual de tu universidad (Canvas o Moodle) como CLI y servidor MCP, para conectarla a cualquier agente"
+description = "Your university's Canvas or Moodle as a CLI and an MCP server, for any agent"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
