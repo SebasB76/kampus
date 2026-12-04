@@ -1,4 +1,4 @@
-"""The course material catalog, as plain functions: text cleanup, what an aula page links to,
+"""The course material catalog, as plain functions: text cleanup, what an LMS page links to,
 what kind of place an external link is, which documents are copies of another, and which
 ones belong to an earlier semester. No Canvas calls; the only SQL is `mark_duplicates`."""
 
@@ -44,7 +44,7 @@ def clean_title(value: str | None) -> str | None:
     return re.sub(r"\s+", " ", text).strip() or value.strip()
 
 
-# -- what an aula page (a Page, the «Programa del curso», an announcement, an assignment) links to ----
+# -- what an LMS page (a Page, the «Programa del curso», an announcement, an assignment) links to ----
 
 ANCHOR = re.compile(r"""<a\b([^>]*)>(.*?)</a>""", re.I | re.S)
 IFRAME = re.compile(r"""<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", re.I)
@@ -71,7 +71,7 @@ class Refs:
 
 
 def refs(body: str | None, canvas_url: str) -> Refs:
-    """The files, pages and outside links an aula HTML body points to. Only anchors count (and embedded
+    """The files, pages and outside links an LMS HTML body points to. Only anchors count (and embedded
     videos): an <img> is the page's own decoration, like a university template's banners."""
     if not body:
         return Refs()
@@ -103,23 +103,23 @@ def refs(body: str | None, canvas_url: str) -> Refs:
 
 # -- external links --------------------------------------------------------------------------------
 
-PUBLIC = "publico"      # may open without the student's login: a bot tries it anonymously and what comes back decides
-LINK_ONLY = "solo_enlace"  # not a document (a video, a form, a folder) or only opens in a browser: only listed
+PUBLIC = "public"      # may open without the student's login: a bot tries it anonymously and what comes back decides
+LINK_ONLY = "link_only"  # not a document (a video, a form, a folder) or only opens in a browser: only listed
 
 KIND_LABEL = {
-    "dropbox": "archivo de Dropbox", "dropbox_carpeta": "carpeta de Dropbox", "sharepoint": "SharePoint de tu universidad",
-    "sharepoint_carpeta": "carpeta de SharePoint", "onedrive": "OneDrive", "stream": "video de Microsoft Stream",
-    "video": "video", "zoom": "grabación de Zoom", "google_doc": "Google Docs", "google_slides": "Google Slides",
-    "google_sheet": "Google Sheets", "google_drawing": "dibujo de Google", "google_drive": "archivo de Google Drive",
-    "google_carpeta": "carpeta de Google Drive", "google_form": "formulario de Google", "google": "Google",
-    "microsoft": "Microsoft Teams / Forms", "web": "página web",
+    "dropbox": "Dropbox file", "dropbox_folder": "Dropbox folder", "sharepoint": "your university's SharePoint",
+    "sharepoint_folder": "SharePoint folder", "onedrive": "OneDrive", "stream": "Microsoft Stream video",
+    "video": "video", "zoom": "Zoom recording", "google_doc": "Google Docs", "google_slides": "Google Slides",
+    "google_sheet": "Google Sheets", "google_drawing": "Google drawing", "google_drive": "Google Drive file",
+    "google_folder": "Google Drive folder", "google_form": "Google form", "google": "Google",
+    "microsoft": "Microsoft Teams / Forms", "web": "web page",
 }
 WHY_LINK_ONLY = {
-    "stream": "es un video que pide tu cuenta de la universidad", "video": "es un video (todavía no los proceso)",
-    "zoom": "es una grabación (todavía no las proceso)", "dropbox_carpeta": "es una carpeta, no un archivo",
-    "sharepoint_carpeta": "es una carpeta, no un archivo", "google_carpeta": "es una carpeta, no un archivo",
-    "google_form": "es un formulario, no un documento", "google": "no es un documento que pueda bajar",
-    "onedrive": "OneDrive personal solo se abre en el navegador", "microsoft": "pide tu cuenta de la universidad",
+    "stream": "a video that asks for your university account", "video": "a video (not processed yet)",
+    "zoom": "a recording (not processed yet)", "dropbox_folder": "a folder, not a file",
+    "sharepoint_folder": "a folder, not a file", "google_folder": "a folder, not a file",
+    "google_form": "a form, not a document", "google": "not a document that can be downloaded",
+    "onedrive": "personal OneDrive only opens in a browser", "microsoft": "asks for your university account",
 }
 
 # A Google editor file and how it exports as PDF («/d/e/…» is one published to the web: a plain page).
@@ -153,11 +153,11 @@ def classify(url: str) -> tuple[str, str]:
 
     if under("dropbox.com", "dropboxusercontent.com"):
         folder = path.startswith(("/scl/fo/", "/sh/"))
-        return ("dropbox_carpeta", LINK_ONLY) if folder else ("dropbox", PUBLIC)
+        return ("dropbox_folder", LINK_ONLY) if folder else ("dropbox", PUBLIC)
     if under("microsoftstream.com") or host == "stream.microsoft.com" or (under("sharepoint.com") and "/:v:/" in path):
         return "stream", LINK_ONLY
     if under("sharepoint.com"):
-        return ("sharepoint_carpeta", LINK_ONLY) if path.startswith("/:f:/") else ("sharepoint", PUBLIC)
+        return ("sharepoint_folder", LINK_ONLY) if path.startswith("/:f:/") else ("sharepoint", PUBLIC)
     if under("onedrive.live.com", "onedrive.com", "1drv.ms"):
         return "onedrive", LINK_ONLY
     if under("youtube.com", "youtu.be", "vimeo.com"):
@@ -173,7 +173,7 @@ def classify(url: str) -> tuple[str, str]:
     if under("drive.google.com", "docs.google.com", "drive.usercontent.google.com") and (_drive_file(url) or path == "/open"):
         return "google_drive", PUBLIC
     if under("drive.google.com") and "folder" in path:
-        return "google_carpeta", LINK_ONLY
+        return "google_folder", LINK_ONLY
     if under("docs.google.com", "drive.google.com"):
         return "google", LINK_ONLY
     if under("teams.microsoft.com", "forms.office.com", "office.com", "microsoft365.com"):

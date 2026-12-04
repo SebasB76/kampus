@@ -3,18 +3,18 @@
 `test_student_path`, at a university whose Canvas kills tokens after an hour (ESPOL's):
 
 1. `login` takes a hand-made token, verifies it and starts the renewal chain.
-2. `tareas`, `notas`, `archivos bajar` and `buscar` answer in JSON with English keys.
-3. `renovar` leaves a fresh token alone, replaces one 45 minutes old and drops the hand-made one once the aula
+2. `assignments`, `grades`, `files download` and `search` answer in JSON with English keys.
+3. `renew` leaves a fresh token alone, replaces one 45 minutes old and drops the hand-made one once the LMS
    refuses it; reads keep working with the successor.
 4. `mcp` answers the handshake, lists its tools and runs one over stdio.
-5. When the aula refuses the current token, `renovar` and `estado` say the chain was cut, and a new `login`
-   revives it; `logout` deletes the chain's tokens from the aula and the token file.
+5. When the LMS refuses the current token, `renew` and `status` say the chain was cut, and a new `login`
+   revives it; `logout` deletes the chain's tokens from the LMS and the token file.
 Canvas only ever sees GETs, plus the token endpoints.
 
-`test_any_university`, at a university poli has no pack for: nothing answers before `login`; `login --universidad`
+`test_any_university`, at a university poli has no pack for: nothing answers before `login`; `login --university`
 finds its Canvas in the school directory (and lists the matches when the words fit several), keeps the hand-made
 token as it is, takes the time zone from the student's Canvas profile and creates no token; reads and the MCP
-server work, `renovar` has nothing to do, and `logout` revokes that one token.
+server work, `renew` has nothing to do, and `logout` revokes that one token.
 """
 
 from __future__ import annotations
@@ -68,36 +68,36 @@ def test_student_path(tmp_path):
     with FakeCanvas(MANUAL) as canvas:
         s = Student(tmp_path, canvas, token_lifetime_minutes=60)
 
-        done = s.run("login", "--stdin", "--sin-programar", stdin=MANUAL + "\n")
-        assert "token verificado y guardado" in done.stdout, done.stdout
+        done = s.run("login", "--stdin", "--no-schedule", stdin=MANUAL + "\n")
+        assert "token verified and saved" in done.stdout, done.stdout
         first = s.token()
         assert first != MANUAL and first.startswith("7~"), "login starts the chain with a successor"
         assert oct((s.home / "token.env").stat().st_mode & 0o777) == "0o600"
-        status = s.json("estado")
+        status = s.json("status")
         assert status["token_saved"] and status["renewed_at"] and not status["chain_cut"]
 
-        pending = s.json("tareas")
+        pending = s.json("assignments")
         assert pending, "the fixtures have pending assignments"
         assert {"course", "assignment", "due", "late", "points", "url"} <= set(pending[0])
-        grades = s.json("notas")
+        grades = s.json("grades")
         assert grades and {"course", "current_score", "assignments"} <= set(grades[0])
 
-        files = s.json("archivos", "--curso", "calculo")
+        files = s.json("files", "--course", "calculo")
         assert any(f["id"] == 5001 for f in files), [f["id"] for f in files]
-        downloaded = s.json("archivos", "bajar", "5001")
+        downloaded = s.json("files", "download", "5001")
         assert downloaded[0]["local_path"] and Path(downloaded[0]["local_path"]).exists()
-        hits = s.json("buscar", "derivadas")
+        hits = s.json("search", "derivadas")
         assert hits and hits[0]["file"] and hits[0]["page"] and hits[0]["text"]
 
-        assert s.json("renovar", minutes=20) == {"renewed": False, "chain_cut": False}
+        assert s.json("renew", minutes=20) == {"renewed": False, "chain_cut": False}
         assert s.token() == first
         canvas.expire(MANUAL)  # ESPOL's hour: the hand-made token dies
-        assert s.json("renovar", minutes=45)["renewed"]
+        assert s.json("renew", minutes=45)["renewed"]
         second = s.token()
         assert second != first
-        s.json("renovar", minutes=95)  # past the probe's 70 minutes: the probe was refused, renewal stays on
+        s.json("renew", minutes=95)  # past the probe's 70 minutes: the probe was refused, renewal stays on
         assert MANUAL not in (s.home / "token.env").read_text(encoding="utf-8")
-        assert s.json("tareas", "--actualizar", minutes=95)
+        assert s.json("assignments", "--refresh", minutes=95)
 
         mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, env={**s.env, "POLI_NOW": at(96)})
@@ -119,19 +119,19 @@ def test_student_path(tmp_path):
         assert not replies[4]["result"]["isError"] and json.loads(replies[4]["result"]["content"][0]["text"])
 
         canvas.expire(s.token())  # the computer slept past the hour
-        assert s.json("renovar", minutes=200, ok=False)["chain_cut"]
-        assert s.json("estado", minutes=200)["chain_cut"]
-        stale = s.run("tareas", minutes=200)
+        assert s.json("renew", minutes=200, ok=False)["chain_cut"]
+        assert s.json("status", minutes=200)["chain_cut"]
+        stale = s.run("assignments", minutes=200)
         assert "poli login" in stale.stderr, "the saved copy answers, and the student learns what to do"
 
         canvas.mint("7~second-manual-xxxxxxxxxxxxxxxx")
-        s.run("login", "--stdin", "--sin-programar", minutes=210, stdin="7~second-manual-xxxxxxxxxxxxxxxx\n")
-        assert not s.json("estado", minutes=210)["chain_cut"]
+        s.run("login", "--stdin", "--no-schedule", minutes=210, stdin="7~second-manual-xxxxxxxxxxxxxxxx\n")
+        assert not s.json("status", minutes=210)["chain_cut"]
         held = [line.split("=", 1)[1] for line in (s.home / "token.env").read_text(encoding="utf-8").splitlines()
                 if "=" in line]
         assert s.json("logout", minutes=211)["revoked"] == len(held) >= 1
         assert not (s.home / "token.env").exists()
-        assert not set(held) & canvas.valid, "every token this machine held is gone from the aula"
+        assert not set(held) & canvas.valid, "every token this machine held is gone from the LMS"
 
         others = [w for w in canvas.writes if not w[1].startswith(("/api/v1/users/self/tokens", "/login/oauth2/token"))]
         assert not others, f"only the token endpoints may be written: {others}"
@@ -140,25 +140,25 @@ def test_student_path(tmp_path):
 def test_any_university(tmp_path):
     with FakeCanvas(MANUAL) as canvas:
         s = Student(tmp_path, canvas)
-        assert "poli login" in s.run("tareas", ok=False).stderr
+        assert "poli login" in s.run("assignments", ok=False).stderr
 
-        several = s.run("login", "--universidad", "universidad", "--stdin", stdin=MANUAL + "\n", ok=False)
+        several = s.run("login", "--university", "universidad", "--stdin", stdin=MANUAL + "\n", ok=False)
         assert "Universidad de Ejemplo" in several.stderr and "Universidad del Norte" in several.stderr
-        assert "No encontré" in s.run("login", "--universidad", "hogwarts", "--stdin", stdin=MANUAL + "\n",
+        assert "Couldn't find" in s.run("login", "--university", "hogwarts", "--stdin", stdin=MANUAL + "\n",
                                       ok=False).stderr
         assert not (s.home / "token.env").exists()
 
-        done = s.json("login", "--universidad", "ejemplo", "--stdin", stdin=MANUAL + "\n")
+        done = s.json("login", "--university", "ejemplo", "--stdin", stdin=MANUAL + "\n")
         assert done["university"] == "Universidad de Ejemplo" and done["canvas_url"] == canvas.base, done
         assert done["timezone"] == "America/Bogota" and done["courses"], done
         assert s.token() == MANUAL, "this Canvas keeps tokens until their own expiry: the hand-made one stays"
-        status = s.json("estado")
+        status = s.json("status")
         assert status["university"] == "Universidad de Ejemplo" and status["token_saved"]
         assert not status["renews"] and not status["chain_cut"] and status["schedule"] is None
 
-        assert s.json("tareas") and s.json("notas")
-        assert s.json("renovar", minutes=300) == {"renewed": False, "chain_cut": False, "needed": False}
-        assert s.json("tareas", "--actualizar", minutes=300) and s.token() == MANUAL
+        assert s.json("assignments") and s.json("grades")
+        assert s.json("renew", minutes=300) == {"renewed": False, "chain_cut": False, "needed": False}
+        assert s.json("assignments", "--refresh", minutes=300) and s.token() == MANUAL
 
         mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, env={**s.env, "POLI_NOW": at(301)})

@@ -1,13 +1,12 @@
-"""Timestamps: Canvas ISO strings in, Spanish human text out."""
+"""Timestamps: ISO strings in, human text out."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-DAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
-DAYS_LONG = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
 def parse(value: str | None) -> datetime | None:
@@ -26,16 +25,16 @@ def normalize(value: str | None) -> str | None:
 
 
 def human(value: str | datetime | None, tz: ZoneInfo) -> str:
-    """'lun 29 sep, 23:59' in the configured time zone."""
+    """'Mon Sep 29, 23:59' in the configured time zone."""
     moment = parse(value) if isinstance(value, str) or value is None else value
     if moment is None:
-        return "sin fecha"
+        return "no date"
     local = moment.astimezone(tz)
-    return f"{DAYS[local.weekday()]} {local.day} {MONTHS[local.month - 1]}, {local:%H:%M}"
+    return f"{DAYS[local.weekday()]} {MONTHS[local.month - 1]} {local.day}, {local:%H:%M}"
 
 
 def until(value: str | datetime | None, now: datetime) -> str:
-    """'en 3 h', 'en 2 días', 'hace 5 h'."""
+    """'in 3 h', 'in 2 days', '5 h ago'."""
     moment = parse(value) if isinstance(value, str) or value is None else value
     if moment is None:
         return ""
@@ -48,5 +47,5 @@ def until(value: str | datetime | None, now: datetime) -> str:
         amount = f"{round(seconds / 3600)} h"
     else:
         days = round(seconds / 86400)
-        amount = f"{days} días"
-    return f"en {amount}" if ahead else f"hace {amount}"
+        amount = f"{days} days"
+    return f"in {amount}" if ahead else f"{amount} ago"

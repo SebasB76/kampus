@@ -1,7 +1,7 @@
 """Read-only Canvas LMS REST client.
 
 Every Canvas read goes through `CanvasClient`, and the client only knows how to
-issue HTTP GET: it cannot submit, post, message, or change anything on the aula
+issue HTTP GET: it cannot submit, post, message, or change anything on the LMS
 virtual. The token renewal (token.py) is the only code that writes, and only to the user's own tokens.
 
 Behaviour, per the public Canvas API docs:
@@ -29,7 +29,7 @@ import requests
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "poli/0.1 (solo lectura)"
+USER_AGENT = "poli/0.1 (read-only)"
 LOW_QUOTA = 100.0
 MAX_RETRIES = 5
 
@@ -69,7 +69,7 @@ class CanvasClient:
         if urlsplit(url).netloc != self._host:
             # Never send the token to another host. Redirects to file storage are
             # followed by requests itself, which drops Authorization across hosts.
-            raise CanvasError(f"URL fuera del aula virtual, no se consulta: {url}")
+            raise CanvasError(f"Not the LMS's address, not requested: {url}")
         if self._before_request:
             self._before_request()
         delay = 1.0
@@ -80,7 +80,7 @@ class CanvasClient:
                 resp = self._session.get(url, params=params, timeout=self._timeout, stream=stream)
             except requests.RequestException as exc:
                 if attempt == MAX_RETRIES:
-                    raise CanvasError(f"No pude conectar con el aula virtual: {exc}") from exc
+                    raise CanvasError(f"Couldn't connect to the LMS: {exc}") from exc
                 self._sleep(delay)
                 delay = min(delay * 2, 60)
                 continue
@@ -92,21 +92,21 @@ class CanvasClient:
                     break
                 retry_after = resp.headers.get("Retry-After")
                 wait = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else delay
-                log.warning("Canvas respondió %s; espero %.1fs", resp.status_code, wait)
+                log.warning("Canvas answered %s; waiting %.1fs", resp.status_code, wait)
                 resp.close()
                 self._sleep(wait)
                 delay = min(delay * 2, 60)
                 continue
             if resp.status_code == 401 and self._is_bad_token(resp):
-                raise InvalidTokenError("El token de Canvas no es válido o expiró (401). Crea uno nuevo y corre `poli login`.", 401)
+                raise InvalidTokenError("The Canvas token is invalid or expired (401). Create a new one and run `poli login`.", 401)
             if resp.status_code >= 400:
                 # 401/403/404 without a token problem: this student cannot see that
                 # resource (for example a course whose Files tab is hidden).
-                raise CanvasError(f"Canvas respondió {resp.status_code} para {urlsplit(url).path}", resp.status_code)
+                raise CanvasError(f"Canvas answered {resp.status_code} for {urlsplit(url).path}", resp.status_code)
             return resp
         if throttled:
-            raise ThrottledError(f"el aula virtual sigue pidiendo bajar el ritmo ({resp.status_code})", 429)
-        raise CanvasError(f"Canvas sigue limitando o fallando ({resp.status_code}) para {urlsplit(url).path}", resp.status_code)
+            raise ThrottledError(f"the LMS keeps asking to slow down ({resp.status_code})", 429)
+        raise CanvasError(f"Canvas keeps throttling or failing ({resp.status_code}) for {urlsplit(url).path}", resp.status_code)
 
     def _pace(self) -> None:
         if self._interval > 0:
@@ -147,7 +147,7 @@ class CanvasClient:
         try:
             return resp.json()
         except ValueError as exc:
-            raise CanvasError(f"Canvas no respondió JSON para {urlsplit(resp.url).path}") from exc
+            raise CanvasError(f"Canvas didn't answer JSON for {urlsplit(resp.url).path}") from exc
 
     def get(self, path: str, params: dict | list | None = None) -> Any:
         return self._json(self._get(self._url(path), params=params))
@@ -184,7 +184,7 @@ class CanvasClient:
                     fh.write(chunk)
             tmp.replace(dest)
         except (requests.RequestException, OSError) as exc:
-            raise CanvasError(f"No pude bajar {dest.name}: {exc}") from exc
+            raise CanvasError(f"Couldn't download {dest.name}: {exc}") from exc
         finally:
             resp.close()
             tmp.unlink(missing_ok=True)

@@ -1,4 +1,4 @@
-"""Reusable, read-only core for a university's aula virtual: its Canvas, or its Moodle.
+"""Reusable, read-only core for a university's LMS: its Canvas, or its Moodle.
 
 It holds the read-only client of each LMS (GET-only for Canvas, read functions only for Moodle), the local
 SQLite store and its sync, material download/indexing, and read-side queries; the CLI and the MCP server both
@@ -21,13 +21,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from poli import enlaces as _enlaces
+from poli import outside_links as _outside_links
 from poli import materials as _materials
 from poli import store as _store
 from poli import sync as _sync
 from poli import timefmt
 from poli.canvas import CanvasClient, InvalidTokenError, ThrottledError
-from poli.config import MOODLE, CoreConfig, aula_token, load_config, now_utc
+from poli.config import MOODLE, CoreConfig, lms_token, load_config, now_utc
 from poli.moodle import MoodleClient
 
 REFUSED_KEY = "canvas_token_refused"  # fingerprint of the token Canvas answered 401
@@ -41,7 +41,7 @@ def token_fingerprint(token: str) -> str:
 
 
 @dataclass
-class Aula:
+class Campus:
     cfg: CoreConfig = field(default_factory=load_config)
     background: bool = False  # paced, and a material budget per run
     explicit: bool = False    # the student asked for this read: try even a refused token or during a pause
@@ -57,9 +57,9 @@ class Aula:
 
     @property
     def client(self) -> CanvasClient | MoodleClient:
-        token = aula_token(self.cfg.lms)
+        token = lms_token(self.cfg.lms)
         if self._client is None or token != self._client_token:  # the renewal may swap the token meanwhile
-            # Commit before every read: a sync holding the write lock while it waits on the aula made a button
+            # Commit before every read: a sync holding the write lock while it waits on the LMS made a button
             # press that writes give up after SQLite's 30 s busy timeout («database is locked»).
             make = MoodleClient if self.cfg.lms == MOODLE else CanvasClient
             self._client = make(self.cfg.canvas_url, token,
@@ -74,17 +74,17 @@ class Aula:
     def refused_token(self) -> str | None:
         """The fingerprint of the current token if Canvas refused it (401)."""
         refused = _store.get_meta(self.conn, REFUSED_KEY)
-        return refused if refused == token_fingerprint(aula_token(self.cfg.lms)) else None
+        return refused if refused == token_fingerprint(lms_token(self.cfg.lms)) else None
 
     @contextmanager
     def _reading(self) -> Iterator[CanvasClient | MoodleClient]:
         if not self.explicit:
             if self.refused_token():
-                raise InvalidTokenError(f"El token de {self.cfg.lms_label} no es válido o expiró (401); no lo vuelvo "
-                                        "a usar hasta que corras `poli login` con uno nuevo.", 401)
+                raise InvalidTokenError(f"The {self.cfg.lms_label} token is invalid or expired (401); it won't be used "
+                                        "again until you run `poli login` with a new one.", 401)
             paused = timefmt.parse(_store.get_meta(self.conn, PAUSED_KEY))
             if paused and self.now() < paused:
-                raise ThrottledError(f"el aula virtual pidió bajar el ritmo; la vuelvo a leer desde las "
+                raise ThrottledError(f"the LMS asked to slow down; reading it again from "
                                      f"{paused.astimezone(self.cfg.tz):%H:%M}", 429)
         client = self.client
         try:
@@ -150,7 +150,7 @@ class Aula:
 
     def fetch_link(self, link_id: int, *, retry: bool = False) -> int:
         """Open an outside link of the catalog without a login and index what it leads to (no Canvas read)."""
-        return _enlaces.fetch(self.conn, self.cfg, link_id, self.now(), retry=retry)
+        return _outside_links.fetch(self.conn, self.cfg, link_id, self.now(), retry=retry)
 
     def close(self) -> None:
         if self._conn is not None:

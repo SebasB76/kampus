@@ -29,7 +29,7 @@ def _xdg(var: str, fallback: str) -> Path:
 
 CANVAS, MOODLE = "canvas", "moodle"
 LMS_LABEL = {CANVAS: "Canvas", MOODLE: "Moodle"}
-TOKEN_KEY = {CANVAS: "CANVAS_TOKEN", MOODLE: "MOODLE_TOKEN"}  # apart, so a token never goes to the other aula
+TOKEN_KEY = {CANVAS: "CANVAS_TOKEN", MOODLE: "MOODLE_TOKEN"}  # apart, so a token never goes to the other campus
 
 
 class ConfigError(Exception):
@@ -38,7 +38,7 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class CoreConfig:
-    canvas_url: str  # the aula's address, whichever LMS it runs
+    canvas_url: str  # the LMS's address, whichever LMS it runs
     lms: str
     university: str
     token_lifetime: timedelta | None  # set when this Canvas kills tokens early: poli then keeps a renewal chain
@@ -66,7 +66,7 @@ class CoreConfig:
 
     @property
     def materials_dir(self) -> Path:
-        return self.data_dir / "materiales"
+        return self.data_dir / "materials"
 
 
 def home() -> Path:
@@ -107,7 +107,7 @@ def saved_university() -> dict:
 def section(raw: dict, name: str) -> dict:
     value = raw.get(name, {})
     if not isinstance(value, dict):
-        raise ConfigError(f"[{name}] en config.toml debe ser una sección")
+        raise ConfigError(f"[{name}] in config.toml must be a section")
     return value
 
 
@@ -116,7 +116,7 @@ def load_config(path: Path | None = None) -> CoreConfig:
     try:
         raw = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"config.toml tiene un error de formato: {exc}") from exc
+        raise ConfigError(f"config.toml has a format error: {exc}") from exc
 
     canvas = section(raw, "canvas")
     general = section(raw, "general")
@@ -128,19 +128,19 @@ def load_config(path: Path | None = None) -> CoreConfig:
         chosen = {}  # config.toml points at another Canvas: the name and time zone login saved are not its own
     canvas_url = str(canvas.get("url") or chosen.get("url") or "").rstrip("/")
     if not canvas_url:
-        raise ConfigError("Todavía no elegiste tu universidad: corre `poli login`.")
+        raise ConfigError("You haven't picked your university yet: run `poli login`.")
     if not canvas_url.startswith(("https://", "http://")):
-        raise ConfigError("canvas.url debe empezar con https://")
+        raise ConfigError("canvas.url must start with https://")
     pack = universities.by_url(canvas_url)
     lms = str(chosen.get("lms") or (pack and pack.lms) or CANVAS)
     if lms not in LMS_LABEL:
-        raise ConfigError(f"No conozco el aula «{lms}»: poli lee Canvas y Moodle.")
+        raise ConfigError(f"Unknown LMS \"{lms}\": poli reads Canvas and Moodle.")
 
     tz_name = str(general.get("timezone") or chosen.get("timezone") or (pack and pack.timezone) or "UTC")
     try:
         tz = ZoneInfo(tz_name)
     except Exception as exc:
-        raise ConfigError(f"timezone inválida: {tz_name!r}") from exc
+        raise ConfigError(f"invalid timezone: {tz_name!r}") from exc
 
     lifetime = canvas.get("token_lifetime_minutes", pack.token_lifetime_minutes if pack else None)
     if lms != CANVAS:
@@ -183,7 +183,7 @@ def load_secret_values(path: Path | None = None) -> dict[str, str]:
     try:
         return parse_env_file(path)
     except FileNotFoundError as exc:
-        raise ConfigError("Todavía no tienes un token guardado: corre `poli login`.") from exc
+        raise ConfigError("No token saved yet: run `poli login`.") from exc
 
 
 def update_secret_values(values: dict[str, str], *, remove: tuple[str, ...] = (),
@@ -235,15 +235,15 @@ def update_secret_values(values: dict[str, str], *, remove: tuple[str, ...] = ()
     return True
 
 
-def aula_token(lms: str, path: Path | None = None) -> str:
+def lms_token(lms: str, path: Path | None = None) -> str:
     token = load_secret_values(path).get(TOKEN_KEY[lms], "")
     if not token:
-        raise ConfigError("Todavía no tienes un token guardado: corre `poli login`.")
+        raise ConfigError("No token saved yet: run `poli login`.")
     return token
 
 
 def canvas_token(path: Path | None = None) -> str:
-    return aula_token(CANVAS, path)
+    return lms_token(CANVAS, path)
 
 
 def local_timezone() -> str | None:

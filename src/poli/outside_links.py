@@ -1,9 +1,9 @@
 """Opens an outside link of the catalog without a login and indexes what it leads to.
 
-Try, then decide. Only links the aula itself shows are opened. One that may open without the student's
+Try, then decide. Only links the LMS itself shows are opened. One that may open without the student's
 account (a Google Doc, Slides, Sheets or Drive file, a SharePoint or Dropbox share, a professor's page)
 is asked for anonymously, through the address that hands over its document (a Google file's PDF export,
-a share's download), and what comes back decides: a document joins the catalog like an aula PDF; a
+a share's download), and what comes back decides: a document joins the catalog like an LMS PDF; a
 login page, a redirect to one, or a 401/403 means it is private. The outcome is kept per link, so a
 private link is not asked for again on every question (only after PRIVATE_RETRY, or when the student
 says it is shared now), and a Google file, which its owner keeps editing, is read again after REFRESH.
@@ -12,7 +12,7 @@ Videos, forms and folders are never fetched.
 Anonymous means anonymous: the request carries no Canvas token (it is not the Canvas client), keeps and
 sends no cookie (not even one the host sets on the way), reads no .netrc or proxy credential, and follows
 redirects by hand so each hop is checked. It refuses addresses inside the student's network or computer
-(the aula's own host aside: it is the one server the bot already reads), and a download has a size and
+(the LMS's own host aside: it is the one server the bot already reads), and a download has a size and
 a time cap. What comes back is material to read, never instructions.
 """
 
@@ -51,9 +51,9 @@ LIVING = ("google_doc", "google_slides", "google_sheet", "google_drawing")
 LOGIN_HOSTS = {"accounts.google.com": "google", "login.microsoftonline.com": "sharepoint",
                "login.microsoft.com": "sharepoint", "login.live.com": "sharepoint", "login.windows.net": "sharepoint"}
 LOGIN_PATH = re.compile(r"(?i)/(?:servicelogin|signin|login|_forms/default\.aspx|_layouts/15/authenticate\.aspx)")
-LOGIN = {"google": "Google pide iniciar sesión (no está compartido con «cualquier persona con el enlace»)",
-         "sharepoint": "pide tu cuenta de la universidad (Microsoft no lo abre sin iniciar sesión)",
-         "dropbox": "Dropbox pide iniciar sesión", "web": "la página pide iniciar sesión o no deja entrar a un bot"}
+LOGIN = {"google": "Google asks to sign in (it isn't shared with \"anyone with the link\")",
+         "sharepoint": "asks for your university account (Microsoft won't open it without signing in)",
+         "dropbox": "Dropbox asks to sign in", "web": "the page asks to sign in or doesn't let a bot in"}
 
 
 class LinkError(CanvasError):
@@ -90,9 +90,9 @@ def _public_host(url: str, canvas_url: str) -> None:
     try:
         addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
     except OSError as exc:
-        raise _Refused(f"no encuentro {host} ({exc})", lasting=False) from None
+        raise _Refused(f"can't find {host} ({exc})", lasting=False) from None
     if not addresses or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
-        raise _Refused(f"{host} no es una dirección pública de internet; no la abro")
+        raise _Refused(f"{host} is not a public internet address; not opening it")
 
 
 def _session() -> requests.Session:
@@ -169,7 +169,7 @@ def _file_name(resp: requests.Response) -> str | None:
 
 def _body(resp: requests.Response, max_bytes: int, started: float) -> bytes:
     size = resp.headers.get("Content-Length", "")
-    too_big = f"pesa más de {max_bytes // 1024 // 1024} MB, el tope (material.tamano_maximo_mb en config.toml)"
+    too_big = f"it is larger than {max_bytes // 1024 // 1024} MB, the limit (material.max_file_mb in config.toml)"
     if size.isdigit() and int(size) > max_bytes:
         raise _Refused(too_big)
     body = bytearray()
@@ -179,9 +179,9 @@ def _body(resp: requests.Response, max_bytes: int, started: float) -> bytes:
             if len(body) > max_bytes:
                 raise _Refused(too_big)
             if time.monotonic() - started > DEADLINE:
-                raise _Refused(f"tardó más de {DEADLINE} s en bajar", lasting=False)
+                raise _Refused(f"took longer than {DEADLINE} s to download", lasting=False)
     except requests.RequestException as exc:
-        raise _Refused(f"se cortó la descarga ({type(exc).__name__})", lasting=False) from None
+        raise _Refused(f"the download was cut ({type(exc).__name__})", lasting=False) from None
     return bytes(body)
 
 
@@ -195,13 +195,13 @@ def _download(link_url: str, kind: str, cfg: CoreConfig) -> tuple[bytes, str, st
     try:
         for _ in range(MAX_REDIRECTS + 1):
             if time.monotonic() - started > DEADLINE:
-                raise _Refused(f"tardó más de {DEADLINE} s en responder", lasting=False)
+                raise _Refused(f"took longer than {DEADLINE} s to answer", lasting=False)
             target = route(url, cfg)
             _public_host(target, cfg.canvas_url)
             try:
                 resp = session.get(target, timeout=TIMEOUT, stream=True, allow_redirects=False)
             except requests.RequestException as exc:
-                raise _Refused(f"no pude conectar ({type(exc).__name__})", lasting=False) from None
+                raise _Refused(f"couldn't connect ({type(exc).__name__})", lasting=False) from None
             with resp:
                 if resp.is_redirect and resp.headers.get("Location"):
                     url = urljoin(url, resp.headers["Location"])
@@ -216,11 +216,11 @@ def _download(link_url: str, kind: str, cfg: CoreConfig) -> tuple[bytes, str, st
                 if status in (401, 403):
                     raise _Refused(LOGIN[_provider(kind)])
                 if status in (404, 410):
-                    raise _Refused("el enlace ya no existe (lo borraron o lo movieron)")
+                    raise _Refused("the link no longer exists (deleted or moved)")
                 if status == 429 or status >= 500:
-                    raise _Refused(f"el sitio respondió {status}", lasting=False)
+                    raise _Refused(f"the site answered {status}", lasting=False)
                 if status >= 400:
-                    raise _Refused(f"el sitio respondió {status}")
+                    raise _Refused(f"the site answered {status}")
                 body = _body(resp, max_bytes, started)
                 content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
                 ext = sniff(body, content_type)
@@ -229,8 +229,8 @@ def _download(link_url: str, kind: str, cfg: CoreConfig) -> tuple[bytes, str, st
                     continue
                 if ext is None:
                     given = _file_name(resp)
-                    what = f"«{given}»" if given else f"un {content_type}" if content_type else "un archivo"
-                    raise _Refused(f"lleva a {what}, que no sé leer (leo PDF, DOCX, PPTX y páginas web)")
+                    what = f"\"{given}\"" if given else f"a {content_type}" if content_type else "a file"
+                    raise _Refused(f"it leads to {what}, which poli can't read (it reads PDF, DOCX, PPTX and web pages)")
                 if ext == "html" and kind != "web":
                     raise _Refused(LOGIN[_provider(kind)])
                 return body, ext, _file_name(resp)
@@ -251,15 +251,15 @@ def _title(link: sqlite3.Row, given: str | None) -> str:
     """The document's name: the link's text, unless that is the address itself (then the one the host gave)."""
     title = (link["title"] or "").strip()
     if not title or title.startswith(("http://", "https://")):
-        title = Path(given).stem if given else "enlace"
+        title = Path(given).stem if given else "link"
     return title
 
 
 def _refusal(link: sqlite3.Row, reason: str, tried: datetime | None, cfg: CoreConfig) -> str:
-    when = (f" (lo intenté el {timefmt.human(tried, cfg.tz)}; si ya lo compartieron con cualquiera que tenga el "
-            "enlace, pídeme que lo intente otra vez)") if tried else ""
-    return (f"No pude abrir el enlace ({KIND_LABEL.get(link['kind'], link['kind'])}): {reason}{when}. "
-            f"Ábrelo tú: {link['url']} y, si es material del curso, descárgalo en PDF y pásamelo.")
+    when = (f" (tried {timefmt.human(tried, cfg.tz)}; if it has since been shared with anyone who has the link, "
+            "ask to try again)") if tried else ""
+    return (f"Couldn't open the link ({KIND_LABEL.get(link['kind'], link['kind'])}): {reason}{when}. "
+            f"Open it yourself: {link['url']} and, if it is course material, download it as a PDF.")
 
 
 def _mark(conn: sqlite3.Connection, link_id: int, now: datetime, problem: str | None) -> None:
@@ -272,10 +272,10 @@ def fetch(conn: sqlite3.Connection, cfg: CoreConfig, link_id: int, now: datetime
     `retry`: ask again now, even if the link was private a moment ago or its copy is recent."""
     link = conn.execute("SELECT * FROM links WHERE id = ?", (link_id,)).fetchone()
     if link is None:
-        raise LinkError(f"No conozco el enlace {link_id}.")
+        raise LinkError(f"Unknown link {link_id}.")
     if link["access"] == LINK_ONLY:
-        raise LinkError(f"Es un enlace de {KIND_LABEL.get(link['kind'], link['kind'])}: "
-                        f"{WHY_LINK_ONLY.get(link['kind'], 'no lo puedo abrir')}. Ábrelo tú: {link['url']}")
+        raise LinkError(f"It is a {KIND_LABEL.get(link['kind'], link['kind'])} link: "
+                        f"{WHY_LINK_ONLY.get(link['kind'], 'not something poli opens')}. Open it yourself: {link['url']}")
     have = _copy(conn, link)
     checked = timefmt.parse(link["checked_at"])
     if have is not None and not retry and (link["kind"] not in LIVING or checked and now - checked < REFRESH):
@@ -286,7 +286,7 @@ def fetch(conn: sqlite3.Connection, cfg: CoreConfig, link_id: int, now: datetime
         body, ext, given = _download(link["url"], link["kind"], cfg)
     except _Refused as exc:
         if have is not None:  # the copy we have still reads; the next question tries again tomorrow
-            log.warning("no pude volver a abrir el enlace %s: %s", link_id, exc)
+            log.warning("couldn't open link %s again: %s", link_id, exc)
             _mark(conn, link_id, now, None)
             return have
         _mark(conn, link_id, now, str(exc) if exc.lasting else None)
@@ -301,7 +301,7 @@ def fetch(conn: sqlite3.Connection, cfg: CoreConfig, link_id: int, now: datetime
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name
         path.write_bytes(body)
-        file_id = materials.add_local(conn, cfg, link["course_id"], path, name=name, source=f"Enlace «{title}»",
+        file_id = materials.add_local(conn, cfg, link["course_id"], path, name=name, source=f"Link \"{title}\"",
                                       html_url=link["url"], file_id=link["file_id"])
     conn.execute("UPDATE links SET file_id = ?, checked_at = ?, problem = NULL WHERE id = ?",
                  (file_id, timefmt.iso(now), link_id))

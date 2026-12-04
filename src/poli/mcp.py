@@ -83,13 +83,13 @@ class Server:
     def call(self, name: str, arguments: dict) -> dict:
         tool = self.tools.get(name)
         if tool is None:
-            return _text(f"No existe la herramienta «{name}». Disponibles: {', '.join(self.tools)}.", error=True)
+            return _text(f"No tool named \"{name}\". Available: {', '.join(self.tools)}.", error=True)
         unknown = set(arguments) - set(tool.properties)
         if unknown:
-            return _text(f"Argumentos desconocidos para {name}: {', '.join(sorted(unknown))}.", error=True)
+            return _text(f"Unknown arguments for {name}: {', '.join(sorted(unknown))}.", error=True)
         missing = [k for k in tool.required if arguments.get(k) in (None, "")]
         if missing:
-            return _text(f"Faltan argumentos para {name}: {', '.join(missing)}.", error=True)
+            return _text(f"Missing arguments for {name}: {', '.join(missing)}.", error=True)
         try:
             if self.before_call is not None:
                 self.before_call()
@@ -98,7 +98,7 @@ class Server:
             return _text(str(exc), error=True)
         except Exception as exc:  # never kill the server over one bad call
             log.error("herramienta %s: %s\n%s", name, exc, traceback.format_exc())
-            return _text(f"Error interno en {name}: {type(exc).__name__}: {exc}", error=True)
+            return _text(f"Internal error in {name}: {type(exc).__name__}: {exc}", error=True)
         return _text(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=1))
 
     def reply(self, message: Any) -> dict | list | None:

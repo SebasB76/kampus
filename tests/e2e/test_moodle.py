@@ -4,7 +4,7 @@
 
 1. Nothing answers before `login`. `login --url` recognizes the address as a Moodle on its own, trades the user
    and password for the app's token and keeps only the token: the password is in no file afterwards.
-2. `cursos`, `tareas`, `notas`, `anuncios`, `calendario`, `foros` and `archivos` answer with the same JSON keys the
+2. `courses`, `assignments`, `grades`, `announcements`, `calendar`, `forums` and `files` answer with the same JSON keys the
    Canvas path gives: ended and hidden courses are left out, an extension moves a due date, a quiz is a pending
    task, a gradebook column typed in by hand is a grade, a hidden gradebook hides nothing else.
 3. `archivos bajar` + `buscar` + `archivos leer` work on a downloaded file. A file on another host is refused, and
@@ -50,12 +50,12 @@ def student(tmp: Path, moodle: FakeMoodle) -> Student:
 def test_moodle_student_path(tmp_path):
     with FakeMoodle() as moodle:
         s = student(tmp_path / "a", moodle)
-        assert "poli login" in s.run("tareas", ok=False).stderr
+        assert "poli login" in s.run("assignments", ok=False).stderr
 
-        wrong = s.run("login", "--url", moodle.base, "--usuario", USER, "--stdin", stdin="otra-clave\n", ok=False)
-        assert "usuario y contraseña" in wrong.stderr and not (s.home / "token.env").exists()
+        wrong = s.run("login", "--url", moodle.base, "--username", USER, "--stdin", stdin="otra-clave\n", ok=False)
+        assert "username and password" in wrong.stderr and not (s.home / "token.env").exists()
 
-        done = s.json("login", "--url", moodle.base + "/login/index.php", "--usuario", USER, "--stdin",
+        done = s.json("login", "--url", moodle.base + "/login/index.php", "--username", USER, "--stdin",
                       stdin=PASSWORD + "\n")
         assert done["lms"] == "moodle" and done["university"] == "Universidad Moodle de Ejemplo", done
         assert done["url"] == moodle.base and done["timezone"] == "America/Lima" and done["courses"] == 2, done
@@ -63,17 +63,17 @@ def test_moodle_student_path(tmp_path):
         assert oct((s.home / "token.env").stat().st_mode & 0o777) == "0o600"
         kept = [p for p in (tmp_path / "a").rglob("*") if p.is_file() and PASSWORD.encode() in p.read_bytes()]
         assert not kept, f"the password was only for the exchange: {kept}"
-        status = s.json("estado")
+        status = s.json("status")
         assert status["lms"] == "moodle" and status["url"] == moodle.base and status["token_saved"], status
         assert not status["renews"] and not status["chain_cut"]
-        assert "Moodle" in s.run("estado").stdout
+        assert "Moodle" in s.run("status").stdout
 
-        courses = {c["name"]: c for c in s.json("cursos")}
+        courses = {c["name"]: c for c in s.json("courses")}
         assert set(courses) == {"Cálculo de una variable", "Física I: Mecánica & Ondas"}, "ended and hidden stay out"
         assert courses["Cálculo de una variable"]["current_score"] == 78.5
         assert courses["Física I: Mecánica & Ondas"]["current_score"] is None, "its gradebook is hidden"
 
-        pending = {t["assignment"]: t for t in s.json("tareas")}
+        pending = {t["assignment"]: t for t in s.json("assignments")}
         assert set(pending) == {"Taller 2: Derivadas", "Lección 1: Cinemática"}, "handed in or graded is not pending"
         workshop = pending["Taller 2: Derivadas"]
         assert {"course", "assignment", "due", "late", "points", "url"} <= set(workshop)
@@ -81,7 +81,7 @@ def test_moodle_student_path(tmp_path):
         assert workshop["url"] == f"{moodle.base}/mod/assign/view.php?id=301" and workshop["points"] == 10
         assert pending["Lección 1: Cinemática"]["quiz"]["time_limit"] == 30
 
-        grades = s.json("notas", "--curso", "calculo")
+        grades = s.json("grades", "--course", "calculo")
         assert {"course", "current_score", "assignments"} <= set(grades[0])
         graded = {g["assignment"]: g for g in grades[0]["assignments"]}
         assert set(graded) == {"Deber 1: Límites", "Control de lectura 1", "Examen parcial", "Participación"}
@@ -89,41 +89,41 @@ def test_moodle_student_path(tmp_path):
         assert "ejercicio 4" in graded["Deber 1: Límites"]["feedback"]["comments"][0]["text"]
         assert graded["Examen parcial"]["points"] == 20 and graded["Participación"]["grade"] == "Satisfactorio"
 
-        news = {a["title"]: a for a in s.json("anuncios")}
+        news = {a["title"]: a for a in s.json("announcements")}
         assert set(news) == {"Bienvenida al curso", "Cambio de aula"}
         welcome = news["Bienvenida al curso"]
         assert [f["file"] for f in welcome["files"]] == ["silabo-matg1049.pdf"] and welcome["author"] == "Docente Uno"
         assert welcome["links"] and "docs.google.com" in welcome["links"][0]["url"]
 
-        events = s.json("calendario")["events"]
+        events = s.json("calendar")["events"]
         assert [e["title"] for e in events] == ["Examen parcial de Cálculo"], "a deadline is a task, not an event"
         assert events[0]["location"] == "Aula 204" and events[0]["start"] == due(5)
-        forum = s.json("foros")
+        forum = s.json("forums")
         assert len(forum) == 1 and forum[0]["participated"] and forum[0]["replies_to_you"] == 1, forum
-        assert s.json("personas", "--curso", "calculo")[0]["staff"] == [
+        assert s.json("people", "--course", "calculo")[0]["staff"] == [
             {"name": "Docente Uno", "role": "teacher", "email": None}]
 
-        files = {f["file"]: f for f in s.json("archivos", "--curso", "calculo")}
+        files = {f["file"]: f for f in s.json("files", "--course", "calculo")}
         assert set(files) == {"Capítulo 3: Derivadas", "silabo-matg1049.pdf", "taller-2-especificacion.pdf",
                               "guía de estudio"}, "nothing from the section this student cannot see"
         chapter = files["Capítulo 3: Derivadas"]
         assert chapter["extension"] == "pdf" and chapter["module"] == "Unidad 1: Derivadas"
         assert chapter["url"] == f"{moodle.base}/mod/resource/view.php?id=201"
-        by_folder = {f["folder"] for f in s.json("archivos", "--nombre", "material de apoyo")}
+        by_folder = {f["folder"] for f in s.json("files", "--name", "material de apoyo")}
         assert by_folder == {"Material de apoyo", "Material de apoyo/guias"}
 
-        downloaded = s.json("archivos", "bajar", str(chapter["id"]))
+        downloaded = s.json("files", "download", str(chapter["id"]))
         assert Path(downloaded[0]["local_path"]).read_bytes()[:5] == b"%PDF-"
-        hits = s.json("buscar", "derivadas")
+        hits = s.json("search", "derivadas")
         assert hits and hits[0]["file"] == "Capítulo 3: Derivadas" and hits[0]["page"] and hits[0]["text"]
-        assert s.json("archivos", "leer", str(chapter["id"]), "--paginas", "1-1")["content"]
-        guide = s.json("archivos", "bajar", str(files["guía de estudio"]["id"]))
+        assert s.json("files", "read", str(chapter["id"]), "--pages", "1-1")["content"]
+        guide = s.json("files", "download", str(files["guía de estudio"]["id"]))
         assert Path(downloaded[0]["local_path"]).exists() and guide[0]["local_path"], "a file a text links to"
 
-        physics = {f["file"]: f["id"] for f in s.json("archivos", "--curso", "fisica")}
-        foreign = s.json("archivos", "bajar", str(physics["Lectura en otro servidor"]), ok=False)
-        assert foreign[0]["local_path"] is None and "fuera del aula" in foreign[0]["error"]
-        stored = s.json("archivos", "bajar", str(physics["Lectura en el repositorio"]))
+        physics = {f["file"]: f["id"] for f in s.json("files", "--course", "fisica")}
+        foreign = s.json("files", "download", str(physics["Lectura en otro servidor"]), ok=False)
+        assert foreign[0]["local_path"] is None and "Not the LMS's address" in foreign[0]["error"]
+        stored = s.json("files", "download", str(physics["Lectura en el repositorio"]))
         assert Path(stored[0]["local_path"]).read_bytes()[:5] == b"%PDF-"
         assert not moodle.leaks, f"the token left the university's host: {moodle.leaks}"
 
@@ -153,7 +153,7 @@ def test_moodle_student_path(tmp_path):
         assert not moodle.tokens_in_urls, f"the token travels in the body, never in an address: {moodle.tokens_in_urls}"
         assert s.json("logout") == {"revoked": 0}
         assert not (s.home / "token.env").exists() and TOKEN in moodle.tokens, "the app's token is left alone"
-        assert "poli login" in s.json("tareas", "--actualizar", ok=False)["error"]
+        assert "poli login" in s.json("assignments", "--refresh", ok=False)["error"]
 
 
 def test_moodle_through_the_browser(tmp_path):
@@ -167,22 +167,22 @@ def test_moodle_through_the_browser(tmp_path):
         assert done["lms"] == "moodle" and done["url"] == moodle.base and done["courses"] == 2, done
         assert done["timezone"] == "America/Bogota", "the profile says «the site's zone»: the computer's stands in"
         assert (s.home / "token.env").read_text(encoding="utf-8").strip() == f"MOODLE_TOKEN={TOKEN}"
-        assert s.json("tareas") and s.json("notas")
-        chapter = next(f for f in s.json("archivos") if f["file"] == "Capítulo 3: Derivadas")
-        assert s.json("archivos", "bajar", str(chapter["id"]))[0]["local_path"]
+        assert s.json("assignments") and s.json("grades")
+        chapter = next(f for f in s.json("files") if f["file"] == "Capítulo 3: Derivadas")
+        assert s.json("files", "download", str(chapter["id"]))[0]["local_path"]
 
         moodle.tokens.clear()  # the university's token lifetime ran out
-        assert "poli login" in s.json("tareas", "--actualizar", minutes=30, ok=False)["error"]
-        assert s.json("estado", minutes=30)["chain_cut"]
-        stale = s.run("tareas", minutes=30)
+        assert "poli login" in s.json("assignments", "--refresh", minutes=30, ok=False)["error"]
+        assert s.json("status", minutes=30)["chain_cut"]
+        stale = s.run("assignments", minutes=30)
         assert "poli login" in stale.stderr and "Taller 2" in stale.stdout, "the saved copy answers meanwhile"
 
         moodle.tokens.add(TOKEN)
         s.json("login", "--stdin", minutes=31, stdin=TOKEN + "\n")  # a token as it is works too
-        assert not s.json("estado", minutes=31)["chain_cut"] and s.json("tareas", "--actualizar", minutes=31)
+        assert not s.json("status", minutes=31)["chain_cut"] and s.json("assignments", "--refresh", minutes=31)
         assert set(moodle.calls) <= READS and not moodle.tokens_in_urls and not moodle.leaks
 
     with FakeMoodle(mobile=False) as off:
         s = student(tmp_path / "b", off)
-        refused = s.run("login", "--url", off.base, "--usuario", USER, "--stdin", stdin=PASSWORD + "\n", ok=False)
-        assert "servicios de la app de Moodle" in refused.stderr and not (s.home / "token.env").exists()
+        refused = s.run("login", "--url", off.base, "--username", USER, "--stdin", stdin=PASSWORD + "\n", ok=False)
+        assert "Moodle app services" in refused.stderr and not (s.home / "token.env").exists()

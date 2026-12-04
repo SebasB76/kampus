@@ -83,7 +83,7 @@ def discussions(s, course: dict, quiet: bool) -> None:
         prev = s.conn.execute("SELECT * FROM discussions WHERE id = ?", (t["id"],)).fetchone()
         assignment = t.get("assignment") or {}
         row = {
-            "id": t["id"], "course_id": cid, "title": t.get("title") or "(sin título)",
+            "id": t["id"], "course_id": cid, "title": t.get("title") or "(untitled)",
             "message_text": html_to_text(t.get("message")) or None,
             "author": (t.get("author") or {}).get("display_name") or t.get("user_name"),
             "posted_at": timefmt.normalize(t.get("posted_at")),
@@ -108,8 +108,8 @@ def discussions(s, course: dict, quiet: bool) -> None:
                 new = [r for r in replies if before is not None and r["id"] not in before]
                 if new:
                     s.emit(quiet, "discussion_reply", course, row["id"],
-                           {"titulo": row["title"], "url": row["html_url"],
-                            "respuestas": [{"autor": r["author"], "texto": r["text"]} for r in new]})
+                           {"title": row["title"], "url": row["html_url"],
+                            "replies": [{"author": r["author"], "text": r["text"]} for r in new]})
         store_discussion(s, course, row, quiet, new=prev is None)
     s._deactivate("discussions", cid, seen)
 
@@ -128,8 +128,8 @@ def store_discussion(s, course: dict, row: dict, quiet: bool, *, new: bool) -> N
         {**row, "now": s.now_iso})
     if new:
         s.emit(quiet, "new_discussion", course, row["id"],
-               {"titulo": row["title"], "autor": row["author"], "texto": (row["message_text"] or "")[:600],
-                "due_at": row["due_at"], "calificado": row["assignment_id"] is not None, "url": row["html_url"]})
+               {"title": row["title"], "author": row["author"], "text": (row["message_text"] or "")[:600],
+                "due_at": row["due_at"], "graded": row["assignment_id"] is not None, "url": row["html_url"]})
 
 
 def recent(s, row: dict) -> bool:
@@ -218,7 +218,7 @@ def calendar(s, courses: list[dict], quiet: bool) -> None:
             if course is None or ev.get("workflow_state") == "deleted" or ev.get("hidden"):
                 continue
             location = ", ".join(x for x in (ev.get("location_name"), ev.get("location_address")) if x) or None
-            row = {"id": ev["id"], "course_id": course["id"], "title": ev.get("title") or "(sin título)",
+            row = {"id": ev["id"], "course_id": course["id"], "title": ev.get("title") or "(untitled)",
                    "start_at": timefmt.normalize(ev.get("start_at")), "end_at": timefmt.normalize(ev.get("end_at")),
                    "all_day": int(bool(ev.get("all_day"))), "location": location,
                    "description": html_to_text(ev.get("description")) or None,
@@ -241,23 +241,23 @@ def store_event(s, course: dict, row: dict, quiet: bool) -> None:
         {**row, "now": s.now_iso})
     if (row["start_at"] or "") < s.now_iso:
         return
-    info = {"titulo": row["title"], "inicio": row["start_at"], "fin": row["end_at"],
-            "todo_el_dia": bool(row["all_day"]), "lugar": row["location"],
-            "texto": (row["description"] or "")[:400], "url": row["html_url"]}
+    info = {"title": row["title"], "start": row["start_at"], "end": row["end_at"],
+            "all_day": bool(row["all_day"]), "location": row["location"],
+            "text": (row["description"] or "")[:400], "url": row["html_url"]}
     if prev is None or not prev["active"]:
         s.emit(quiet, "new_event", course, row["id"], info)
     elif prev["start_at"] != row["start_at"]:
-        s.emit(quiet, "event_changed", course, row["id"], {**info, "inicio_anterior": prev["start_at"]})
+        s.emit(quiet, "event_changed", course, row["id"], {**info, "previous_start": prev["start_at"]})
 
 
 def drop_events(s, start: str, seen: list[int]) -> None:
-    """Events from `start` on that the aula no longer lists were cancelled."""
+    """Events from `start` on that the LMS no longer lists were cancelled."""
     marks = ",".join("?" * len(seen)) or "NULL"
     s.conn.execute(f"UPDATE calendar_events SET active = 0 WHERE start_at >= ? AND id NOT IN ({marks})", (start, *seen))
 
 
 def inbox(s, courses: list[dict], quiet: bool) -> None:
-    """What professors and assistants wrote to the student through the aula's inbox. Classmates' messages are never
+    """What professors and assistants wrote to the student through the LMS's inbox. Classmates' messages are never
     stored, and a conversation is read without marking it as read."""
     by_code = _by_code(courses)
     staff = {}
@@ -292,8 +292,8 @@ def inbox(s, courses: list[dict], quiet: bool) -> None:
                        VALUES (:id, :conversation_id, :course_id, :subject, :author, :body, :created_at, :attachments)""",
                     row)
                 s.emit(quiet, "new_message", course, row["id"],
-                       {"asunto": row["subject"], "autor": row["author"], "texto": row["body"][:1500],
-                        "adjuntos": files, "url": f"{s.cfg.canvas_url}/conversations"})
+                       {"subject": row["subject"], "author": row["author"], "text": row["body"][:1500],
+                        "attachments": files, "url": f"{s.cfg.canvas_url}/conversations"})
         s.conn.execute("INSERT OR REPLACE INTO inbox_threads(id, last_message_at) VALUES (?, ?)", (c["id"], last))
 
 
@@ -321,7 +321,7 @@ def groups(s, courses: list[dict], quiet: bool) -> None:
                  members_count=excluded.members_count, members=excluded.members, active=1""",
             (g["id"], course["id"], g.get("name"), g.get("members_count"), members))
         if prev is None:
-            s.emit(quiet, "new_group", course, g["id"], {"grupo": g.get("name"), "integrantes": json.loads(members)})
+            s.emit(quiet, "new_group", course, g["id"], {"group": g.get("name"), "members": json.loads(members)})
     marks = ",".join("?" * len(seen)) or "NULL"
     s.conn.execute(f"UPDATE student_groups SET active = 0 WHERE id NOT IN ({marks})", seen)
     set_meta(s.conn, "groups_read", s.now_iso)
@@ -341,7 +341,7 @@ def peer_reviews(s, courses: list[dict], quiet: bool) -> None:
         p = it.get("plannable") or {}
         done = p.get("workflow_state") == "completed" or bool((it.get("planner_override") or {}).get("marked_complete"))
         row = {"id": it.get("plannable_id") or p["id"], "course_id": course["id"],
-               "title": p.get("title") or it.get("plannable_title") or "Revisión entre pares",
+               "title": p.get("title") or it.get("plannable_title") or "Peer review",
                "due_at": timefmt.normalize(it.get("plannable_date") or p.get("todo_date")),
                "html_url": _absolute(s, it.get("html_url")), "done": int(done)}
         prev = s.conn.execute("SELECT 1 FROM peer_reviews WHERE id = ?", (row["id"],)).fetchone()
@@ -353,4 +353,4 @@ def peer_reviews(s, courses: list[dict], quiet: bool) -> None:
             {**row, "now": s.now_iso})
         if prev is None and not done:
             s.emit(quiet, "peer_review_assigned", course, row["id"],
-                   {"tarea": row["title"], "due_at": row["due_at"], "url": row["html_url"]})
+                   {"assignment": row["title"], "due_at": row["due_at"], "url": row["html_url"]})

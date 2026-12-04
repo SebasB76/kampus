@@ -1,4 +1,4 @@
-"""A local Canvas that serves the synthetic fixtures under fixtures/canvas/ the way the aula does: Bearer auth,
+"""A local Canvas that serves the synthetic fixtures under fixtures/canvas/ the way the LMS does: Bearer auth,
 personal-token creation and deletion (no listing: ESPOL's
 Canvas answers 404 to it), the public school directory the mobile app searches (it lists two schools,
 this Canvas under two hosts), `Link` pagination (2 items per page, so the client must follow it),
@@ -49,7 +49,7 @@ class FakeCanvas:
         self.httpd.server_close()
 
     def mint(self, token: str) -> None:
-        """A token the student created by hand in the aula."""
+        """A token the student created by hand in the LMS."""
         with self.lock:
             self.token_ids[token], self.purposes[token] = self.next_id, "Token personal"
             self.next_id += 1

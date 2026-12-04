@@ -1,8 +1,8 @@
-"""A student's university aula virtual (its Canvas or its Moodle) for any agent: a CLI and an MCP server."""
+"""A student's university LMS (its Canvas or its Moodle) for any agent: a CLI and an MCP server."""
 
-from poli.core import (CATALOG_BUDGET, PAUSED_KEY, REFUSED_KEY, Aula, CanvasClient, CoreConfig, load_config,
+from poli.core import (CATALOG_BUDGET, PAUSED_KEY, REFUSED_KEY, Campus, CanvasClient, CoreConfig, load_config,
                              token_fingerprint)
 
 __version__ = "0.1.0"
-__all__ = ["Aula", "CATALOG_BUDGET", "CanvasClient", "CoreConfig", "PAUSED_KEY", "REFUSED_KEY", "load_config",
+__all__ = ["Campus", "CATALOG_BUDGET", "CanvasClient", "CoreConfig", "PAUSED_KEY", "REFUSED_KEY", "load_config",
            "token_fingerprint"]

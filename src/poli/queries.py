@@ -13,7 +13,7 @@ from poli import extract, ocr, timefmt
 from poli.catalog import (KIND_LABEL, PUBLIC, WHY_LINK_ONLY, assigned_files, fold, html_to_text, is_old,
                                 term_year)
 
-# A grade on something Canvas takes no upload for is the only sign from the aula that it is done.
+# A grade on something Canvas takes no upload for is the only sign from the LMS that it is done.
 DONE_SQL = ("(a.excused = 1 OR a.submitted_at IS NOT NULL"
             " OR COALESCE(a.sub_state, '') IN ('submitted', 'graded', 'pending_review')"
             " OR (COALESCE(a.submission_types, '') IN ('none', 'on_paper', 'external_tool') AND a.score IS NOT NULL)"
@@ -30,10 +30,10 @@ QUIZ_JOIN = "LEFT JOIN quizzes q ON q.assignment_id = a.id"
 CANVAS_SUBMISSION, EXTERNAL_SUBMISSION, SCHEDULED_EVENT, UNKNOWN = (
     "canvas_submission", "external_submission", "scheduled_event", "unknown")
 DELIVERIES = (CANVAS_SUBMISSION, EXTERNAL_SUBMISSION, SCHEDULED_EVENT, UNKNOWN)
-DELIVERY_LABEL = {CANVAS_SUBMISSION: "se entrega en el aula", EXTERNAL_SUBMISSION: "se entrega fuera del aula",
-                  SCHEDULED_EVENT: "es presencial: no hay nada que subir",
-                  UNKNOWN: "el aula no dice cómo se entrega"}
-# Over the folded instructions. Canvas itself appends «(Enlaces a un sitio externo.)» to a link that leaves the aula.
+DELIVERY_LABEL = {CANVAS_SUBMISSION: "handed in on the LMS", EXTERNAL_SUBMISSION: "handed in outside the LMS",
+                  SCHEDULED_EVENT: "in person: nothing to upload",
+                  UNKNOWN: "the LMS doesn't say how it's handed in"}
+# Over the folded instructions. Canvas itself appends «(Enlaces a un sitio externo.)» to a link that leaves the LMS.
 ELSEWHERE_RE = re.compile(r"\b(plataforma|laboratorio|labs?|submit|suban|subir|sube|subirlo|envien|enviar|repositorio|"
                           r"github|formulario|evidencia|captura|perusall|sitio externo)\b")
 IN_PERSON_RE = re.compile(r"\b(examen(es)?|leccion(es)?|presencial|exposicion(es)?|sustentacion|defensa|prueba escrita|"
@@ -61,7 +61,7 @@ def course_ids(conn: sqlite3.Connection, fragment: str | None) -> list[int] | No
     rows = conn.execute("SELECT id, name, course_code FROM courses WHERE active = 1").fetchall()
     ids = [r["id"] for r in rows if needle in fold(r["name"]) or needle in fold(r["course_code"])]
     if not ids:
-        raise NotFound(f"Ninguna materia coincide con «{fragment}». Prueba `poli cursos` para ver los nombres.")
+        raise NotFound(f"No course matches \"{fragment}\". Try `poli courses` to see the names.")
     return ids
 
 
@@ -197,10 +197,10 @@ def assignment(conn: sqlite3.Connection, now: datetime, assignment_id: int, ids:
         [assignment_id, *params],
     ).fetchone()
     if row is None:
-        raise NotFound(f"No conozco la tarea {assignment_id}: usa el «id» que da tareas o semana.")
+        raise NotFound(f"Unknown assignment {assignment_id}: use the \"id\" that assignments gives.")
     material = json.loads(row["material"] or "{}")
     fids, urls = material.get("files") or [], material.get("links") or []
-    source = f"Tarea «{row['name']}»"  # how sync recorded it before assignments kept their own list
+    source = f"Assignment \"{row['name']}\""  # how sync recorded it before assignments kept their own list
     files = conn.execute(
         f"""SELECT f.*, c.name AS course_name, c.term_start, c.term FROM files f JOIN courses c ON c.id = f.course_id
             WHERE f.active = 1 AND (f.id IN ({','.join('?' * len(fids)) or 'NULL'}) OR f.source = ? AND f.course_id = ?)""",
@@ -256,7 +256,7 @@ def announcements(conn: sqlite3.Connection, ids: list[int] | None = None, *, lim
 
 
 def _feedback(a: sqlite3.Row) -> dict:
-    """The professor's comments and graded rubric; `feedback_read: false` when the aula was not asked yet."""
+    """The professor's comments and graded rubric; `feedback_read: false` when the LMS was not asked yet."""
     if a["feedback"] is None:
         return {"feedback_read": False}
     found = json.loads(a["feedback"])
@@ -284,17 +284,17 @@ def grades(conn: sqlite3.Connection, ids: list[int] | None = None) -> list[dict]
     return result
 
 
-INDEX_STATE = {"ok": "leído", "escaneado": "escaneado", "sin_texto": "sin texto", "no_soportado": "formato que no leo",
-               "error_lectura": "no se pudo leer"}
+INDEX_STATE = {"ok": "read", "scanned": "scanned", "no_text": "no text", "unsupported": "unsupported format",
+               "read_error": "couldn't be read"}
 
 
 def file_state(f: dict, max_mb: float) -> str:
-    """leído · escaneado (its pages are images) · sin bajar · muy grande para bajar · no se pudo bajar · …"""
+    """read · scanned (its pages are images) · not downloaded · too large to download · download failed · …"""
     if f["downloaded"] and f["index_status"] in INDEX_STATE:
         return INDEX_STATE[f["index_status"]]
-    if f["index_status"] == "muy_grande" or (f["size"] or 0) > max_mb * 1024 * 1024:
-        return "muy grande para bajar"
-    return "no se pudo bajar" if f["index_status"] == "error_descarga" else "sin bajar"
+    if f["index_status"] == "too_large" or (f["size"] or 0) > max_mb * 1024 * 1024:
+        return "too large to download"
+    return "download failed" if f["index_status"] == "download_error" else "not downloaded"
 
 
 def _file(r: sqlite3.Row, assigned: set[int] = frozenset()) -> dict:
@@ -310,7 +310,7 @@ def _file(r: sqlite3.Row, assigned: set[int] = frozenset()) -> dict:
 
 
 def files(conn: sqlite3.Connection, ids: list[int] | None = None, name: str | None = None) -> list[dict]:
-    """The catalog: every document the aula shows (downloaded or not) plus what was added by hand."""
+    """The catalog: every document the LMS shows (downloaded or not) plus what was added by hand."""
     extra, params = _course_filter(ids, "f.course_id")
     rows = conn.execute(
         f"""SELECT f.*, c.name AS course_name, c.term_start, c.term FROM files f JOIN courses c ON c.id = f.course_id
@@ -336,8 +336,8 @@ def is_media(f: dict) -> bool:
     return (f.get("mime") or "").startswith(("video/", "audio/")) or f["extension"] in MEDIA_EXTENSIONS
 
 
-ITEM_KIND = {"SubHeader": "título", "File": "archivo", "Page": "página", "Assignment": "tarea", "Quiz": "quiz",
-             "Discussion": "foro", "ExternalUrl": "enlace", "ExternalTool": "herramienta externa"}
+ITEM_KIND = {"SubHeader": "heading", "File": "file", "Page": "page", "Assignment": "assignment", "Quiz": "quiz",
+             "Discussion": "forum", "ExternalUrl": "link", "ExternalTool": "external tool"}
 
 
 def module_items(conn: sqlite3.Connection, ids: list[int] | None = None, name: str | None = None) -> list[dict]:
@@ -377,7 +377,7 @@ def module_items(conn: sqlite3.Connection, ids: list[int] | None = None, name: s
 
 
 def _link(r: sqlite3.Row) -> dict:
-    why = r["problem"] if r["access"] == PUBLIC else WHY_LINK_ONLY.get(r["kind"], "no lo puedo abrir")
+    why = r["problem"] if r["access"] == PUBLIC else WHY_LINK_ONLY.get(r["kind"], "can't be opened")
     return {"link_id": r["id"], "course": r["course_name"], "course_id": r["course_id"], "title": r["title"],
             "kind": KIND_LABEL.get(r["kind"], r["kind"]), "access": r["access"], "module": r["module"],
             "section": r["section"], "source": r["source"], "file_id": r["file_id"], "reason": why,
@@ -442,7 +442,7 @@ def file_by_id(conn: sqlite3.Connection, file_id: int) -> dict:
         (file_id,),
     ).fetchone()
     if row is None:
-        raise NotFound(f"No conozco el archivo {file_id}. Prueba `poli archivos`.")
+        raise NotFound(f"Unknown file {file_id}. Try `poli files`.")
     return {**_file(row, assigned_files(conn)), "ocr": ocr_state(conn, row["digest"])}
 
 
@@ -457,7 +457,7 @@ def read_pages(conn: sqlite3.Connection, file_id: int, first: int | None = None,
         number = int(r["page"])
         if (first is None or number >= first) and (last is None or number <= last):
             pages.setdefault(number, []).append(r["text"])
-    unit = extract.UNIT.get(Path(info["downloaded"] or info["file"]).suffix.lower().lstrip("."), "página")
+    unit = extract.UNIT.get(Path(info["downloaded"] or info["file"]).suffix.lower().lstrip("."), "page")
     read = ocr_pages(conn, file_id)
     return {**info, "unit": unit,
             "content": [{"page": n, "text": "".join(parts), **({"ocr": True} if n in read else {})}
@@ -465,7 +465,7 @@ def read_pages(conn: sqlite3.Connection, file_id: int, first: int | None = None,
 
 
 def people(conn: sqlite3.Connection, ids: list[int] | None = None) -> list[dict]:
-    """Each course's professors and assistants (role «teacher» or «ta»; email null where the aula hides it) and the
+    """Each course's professors and assistants (role «teacher» or «ta»; email null where the LMS hides it) and the
     student's groups in it."""
     extra, params = _course_filter(ids, "c.id")
     result = []

@@ -10,7 +10,7 @@ How Moodle's things land in the store:
   announcements  the discussions of each course's «Avisos» forum (type `news`)
   discussions    the discussions of every other forum, the newest of each
   files          what Resource and Folder activities hold, what an assignment or an announcement attaches, and
-                 the aula files a text links to. Moodle gives a file an address and no id: `file_keys` numbers them
+                 the LMS files a text links to. Moodle gives a file an address and no id: `file_keys` numbers them
   links          URL activities and the outside links of those texts
   module_items   the course page in order: its sections are the «modules»
   calendar_events  events a professor put in a course's calendar (an activity's own deadline is its assignment)
@@ -78,11 +78,11 @@ class MoodleSyncer(_Syncer):
         self.batches: dict[str, object] = {}
 
     def steps(self) -> tuple:
-        return (("assignments", "tareas", self.assignments),
-                ("announcements", "anuncios", self.announcements),
-                ("files", "archivos", self.files),
-                ("staff", "profesores", self.staff),
-                ("discussions", "foros", self.discussions))
+        return (("assignments", "assignments", self.assignments),
+                ("announcements", "announcements", self.announcements),
+                ("files", "files", self.files),
+                ("staff", "instructors", self.staff),
+                ("discussions", "forums", self.discussions))
 
     def account(self, courses: list[dict]) -> None:
         extras.read_all(self, courses, (("calendar", lambda s, found, quiet: self.calendar(found, quiet)),))
@@ -198,8 +198,8 @@ class MoodleSyncer(_Syncer):
         }
 
     def _assign(self, course: dict, a: dict, item: dict | None, bodies: list) -> dict:
-        name = plain(a.get("name")) or "(sin nombre)"
-        where = f"Tarea «{name}»"
+        name = plain(a.get("name")) or "(unnamed)"
+        where = f"Assignment \"{name}\""
         attachments = a.get("introattachments") or []
         bodies.append((where, a.get("intro"), attachments))
         configs = {(c.get("plugin"), c.get("name")): c.get("value") for c in a.get("configs") or []
@@ -267,7 +267,7 @@ class MoodleSyncer(_Syncer):
 
     def _quiz_row(self, course: dict, q: dict, item: dict | None) -> dict:
         cmid = q["coursemodule"]
-        name = plain(q.get("name")) or "(sin nombre)"
+        name = plain(q.get("name")) or "(unnamed)"
         row = self._base_row(course, cmid, name, q.get("intro"))
         prev = self.conn.execute("SELECT * FROM assignments WHERE id = ?", (cmid,)).fetchone()
         row.update({
@@ -314,7 +314,7 @@ class MoodleSyncer(_Syncer):
 
     def _grade_only(self, course: dict, item: dict) -> dict:
         """A graded column that is neither an assignment nor a quiz: the exam typed into the gradebook, a forum."""
-        row = self._base_row(course, GRADE_ITEM_BASE + item["id"], plain(item.get("itemname")) or "(sin nombre)", None)
+        row = self._base_row(course, GRADE_ITEM_BASE + item["id"], plain(item.get("itemname")) or "(unnamed)", None)
         module, cmid = item.get("itemmodule"), item.get("cmid")
         row.update({
             "html_url": (f"{self.url}/mod/{module}/view.php?id={cmid}" if module and cmid
@@ -346,9 +346,9 @@ class MoodleSyncer(_Syncer):
         bodies = self.bodies.setdefault(cid, [])
         for forum in self._forums(cid, news=True):
             for d in self._threads(forum, NEWEST_FIRST, NEWS_PAGE):
-                title = plain(d.get("name") or d.get("subject")) or "(sin título)"
+                title = plain(d.get("name") or d.get("subject")) or "(untitled)"
                 attachments = d.get("attachments") or []
-                bodies.append((f"Anuncio «{title}»", d.get("message"), attachments))
+                bodies.append((f"Announcement \"{title}\"", d.get("message"), attachments))
                 self.store_announcement(course, {
                     "id": d["discussion"], "course_id": cid, "title": title,
                     "message_text": html_to_text(d.get("message")), "author": d.get("userfullname"),
@@ -368,7 +368,7 @@ class MoodleSyncer(_Syncer):
             for d in self._threads(forum, NEWEST_POST_FIRST, FORUM_PAGE):
                 tid = d["discussion"]
                 prev = self.conn.execute("SELECT * FROM discussions WHERE id = ?", (tid,)).fetchone()
-                title = plain(d.get("name") or d.get("subject")) or "(sin título)"
+                title = plain(d.get("name") or d.get("subject")) or "(untitled)"
                 row = {
                     "id": tid, "course_id": cid,
                     "title": title if title == forum_name or not forum_name else f"{forum_name}: {title}",
@@ -396,9 +396,9 @@ class MoodleSyncer(_Syncer):
                         new = [p for p in replies if before is not None and p["id"] not in before]
                         if new:
                             self.emit(quiet, "discussion_reply", course, tid, {
-                                "titulo": row["title"], "url": row["html_url"],
-                                "respuestas": [{"autor": (p.get("author") or {}).get("fullname"),
-                                                "texto": html_to_text(p.get("message"))[:500]} for p in new]})
+                                "title": row["title"], "url": row["html_url"],
+                                "replies": [{"author": (p.get("author") or {}).get("fullname"),
+                                                "text": html_to_text(p.get("message"))[:500]} for p in new]})
                 extras.store_discussion(self, course, row, quiet, new=prev is None)
         self._deactivate("discussions", cid, seen)
 
@@ -413,7 +413,7 @@ class MoodleSyncer(_Syncer):
     # -- the material catalog -----------------------------------------------------------------
 
     def _attached(self, attachments: list[dict], body: str | None) -> list[tuple[str, dict]]:
-        """(key, file) of what a text hands out: its attachments, then the aula files its links point to."""
+        """(key, file) of what a text hands out: its attachments, then the LMS files its links point to."""
         found: dict[str, dict] = {}
         for f in attachments:
             if f.get("fileurl") and (key := self._key(f["fileurl"])):
@@ -455,7 +455,7 @@ class MoodleSyncer(_Syncer):
             if section.get("uservisible") is False:
                 continue
             name = plain(section.get("name")) or "General"
-            source = f"Sección «{name}»"
+            source = f"Section \"{name}\""
             texts.append((source, section.get("summary"), [], name))
             for m in section.get("modules") or []:
                 if m.get("uservisible") is False:
@@ -529,7 +529,7 @@ class MoodleSyncer(_Syncer):
             if course is None or ev.get("modulename") or not ev.get("visible", 1):
                 continue
             begins, lasts = ev.get("timestart"), ev.get("timeduration") or 0
-            row = {"id": ev["id"], "course_id": course["id"], "title": plain(ev.get("name")) or "(sin título)",
+            row = {"id": ev["id"], "course_id": course["id"], "title": plain(ev.get("name")) or "(untitled)",
                    "start_at": stamp(begins), "end_at": stamp(begins + lasts) if begins and lasts else None,
                    "all_day": 0, "location": plain(ev.get("location")) or None,
                    "description": html_to_text(ev.get("description")) or None,
