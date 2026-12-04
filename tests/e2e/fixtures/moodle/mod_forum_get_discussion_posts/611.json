@@ -1,0 +1,49 @@
+{
+ "posts": [
+  {
+   "id": 9001,
+   "discussionid": 611,
+   "parentid": null,
+   "hasparent": false,
+   "subject": "Re: Duda sobre la regla de la cadena",
+   "message": "<p>¿Cuándo se aplica dos veces?</p>",
+   "author": {
+    "id": 8,
+    "fullname": "Estudiante Dos"
+   },
+   "timecreated": 1790335800,
+   "isdeleted": false
+  },
+  {
+   "id": 9002,
+   "discussionid": 611,
+   "parentid": 9001,
+   "hasparent": true,
+   "subject": "Re: Duda sobre la regla de la cadena",
+   "message": "<p>Cuando hay una función dentro de otra dentro de otra.</p>",
+   "author": {
+    "id": 7,
+    "fullname": "Estudiante E2E"
+   },
+   "timecreated": 1790422200,
+   "isdeleted": false
+  },
+  {
+   "id": 9003,
+   "discussionid": 611,
+   "parentid": 9002,
+   "hasparent": true,
+   "subject": "Re: Duda sobre la regla de la cadena",
+   "message": "<p>Exacto: una vez por cada composición.</p>",
+   "author": {
+    "id": 9,
+    "fullname": "Docente Uno"
+   },
+   "timecreated": 1790508600,
+   "isdeleted": false
+  }
+ ],
+ "forumid": 42,
+ "courseid": 11,
+ "warnings": []
+}

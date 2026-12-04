@@ -1,0 +1,180 @@
+[
+ {
+  "id": 1,
+  "name": "General",
+  "summary": "",
+  "section": 0,
+  "visible": 1,
+  "uservisible": true,
+  "modules": [
+   {
+    "id": 320,
+    "modname": "forum",
+    "name": "Avisos",
+    "instance": 41,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/forum/view.php?id=320"
+   },
+   {
+    "id": 340,
+    "modname": "label",
+    "name": "Antes de la primera clase lee la guía de estudio.",
+    "instance": 61,
+    "visible": 1,
+    "uservisible": true,
+    "url": null,
+    "description": "<div class=\"no-overflow\"><p>Antes de la primera clase lee la <a href=\"{{BASE}}/pluginfile.php/503/mod_label/intro/guia-de-estudio.pdf\">guía de estudio</a>.</p></div>"
+   }
+  ]
+ },
+ {
+  "id": 2,
+  "name": "Unidad 1: Derivadas",
+  "summary": "<p>Semanas 3 y 4.</p>",
+  "section": 1,
+  "visible": 1,
+  "uservisible": true,
+  "modules": [
+   {
+    "id": 201,
+    "modname": "resource",
+    "name": "Capítulo 3: Derivadas",
+    "instance": 51,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/resource/view.php?id=201",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "capitulo-3-derivadas.pdf",
+      "filepath": "/",
+      "filesize": 2006,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/511/mod_resource/content/2/capitulo-3-derivadas.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     }
+    ]
+   },
+   {
+    "id": 202,
+    "modname": "folder",
+    "name": "Material de apoyo",
+    "instance": 52,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/folder/view.php?id=202",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "silabo-matg1049.pdf",
+      "filepath": "/",
+      "filesize": 2136,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/512/mod_folder/content/1/silabo-matg1049.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     },
+     {
+      "type": "file",
+      "filename": "taller-2-especificacion.pdf",
+      "filepath": "/guias/",
+      "filesize": 877,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/512/mod_folder/content/1/guias/taller-2-especificacion.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     }
+    ]
+   },
+   {
+    "id": 203,
+    "modname": "url",
+    "name": "Video: regla de la cadena",
+    "instance": 53,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/url/view.php?id=203",
+    "contents": [
+     {
+      "type": "url",
+      "filename": "Video: regla de la cadena",
+      "filepath": null,
+      "filesize": 0,
+      "fileurl": "https://www.youtube.com/watch?v=e2e-cadena",
+      "timemodified": 1789299000
+     }
+    ]
+   },
+   {
+    "id": 301,
+    "modname": "assign",
+    "name": "Taller 2: Derivadas",
+    "instance": 21,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/assign/view.php?id=301"
+   },
+   {
+    "id": 311,
+    "modname": "quiz",
+    "name": "Control de lectura 1",
+    "instance": 32,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/quiz/view.php?id=311"
+   },
+   {
+    "id": 321,
+    "modname": "forum",
+    "name": "Foro de dudas",
+    "instance": 42,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/forum/view.php?id=321"
+   },
+   {
+    "id": 204,
+    "modname": "page",
+    "name": "Lectura recomendada",
+    "instance": 54,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/page/view.php?id=204",
+    "description": ""
+   }
+  ]
+ },
+ {
+  "id": 3,
+  "name": "Unidad 2: Integrales",
+  "summary": "",
+  "section": 2,
+  "visible": 0,
+  "uservisible": false,
+  "modules": [
+   {
+    "id": 209,
+    "modname": "resource",
+    "name": "Solucionario del examen",
+    "instance": 59,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/resource/view.php?id=209",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "solucionario-examen.pdf",
+      "filepath": "/",
+      "filesize": 2006,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/519/mod_resource/content/1/solucionario-examen.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     }
+    ]
+   }
+  ]
+ }
+]

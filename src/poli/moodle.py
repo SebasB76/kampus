@@ -221,9 +221,10 @@ def public_config(base_url: str) -> dict | None:
         resp = requests.post(f"{base_url.rstrip('/')}/lib/ajax/service-nologin.php", params={"info": call},
                              json=[{"index": 0, "methodname": call, "args": {}}],
                              headers={"User-Agent": USER_AGENT}, timeout=15, allow_redirects=False)
-        answer = resp.json()
     except requests.RequestException as exc:
         raise CanvasError(f"No pude conectar con {urlsplit(base_url).netloc} ({type(exc).__name__}).") from exc
+    try:
+        answer = resp.json()
     except ValueError:
         return None
     first = answer[0] if isinstance(answer, list) and answer else None
@@ -248,9 +249,10 @@ def request_token(base_url: str, username: str, password: str) -> str:
         resp = requests.post(f"{base_url.rstrip('/')}/login/token.php",
                              data={"username": username, "password": password, "service": SERVICE},
                              headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, allow_redirects=False)
-        answer = resp.json()
     except requests.RequestException as exc:
         raise CanvasError(f"No pude conectar con Moodle ({type(exc).__name__}).") from None
+    try:
+        answer = resp.json()
     except ValueError:
         raise CanvasError("Moodle no respondió JSON al pedir el token; revisa la dirección.") from None
     token = answer.get("token") if isinstance(answer, dict) else None

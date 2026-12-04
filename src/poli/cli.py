@@ -38,7 +38,7 @@ from poli.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_conf
                          save_university, saved_university, secrets_path, update_secret_values)
 from poli.store import connect, delete_meta, set_meta
 
-ADDRESS = re.compile(r"(https?://)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(/\S*)?", re.IGNORECASE)
+ADDRESS = re.compile(r"https?://\S+|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(/\S*)?", re.IGNORECASE)
 MOODLE_BROWSER_STEPS = """En {host} se entra con la cuenta de tu universidad, así que el token sale de tu navegador:
   1. Inicia sesión en {host} en tu navegador, como siempre.
   2. Abre esta dirección en ese mismo navegador:

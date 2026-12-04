@@ -1,0 +1,5 @@
+{
+ "exception": "core\\exception\\moodle_exception",
+ "errorcode": "nopermissiontoviewgrades",
+ "message": "Cannot view grades."
+}

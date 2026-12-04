@@ -1,0 +1,46 @@
+{
+ "discussions": [
+  {
+   "id": 7002,
+   "discussion": 602,
+   "name": "Cambio de aula",
+   "subject": "Cambio de aula",
+   "message": "<p>Desde el lunes la clase es en el aula 204.</p>",
+   "userfullname": "Docente Uno",
+   "created": 1790422200,
+   "modified": 1790422200,
+   "timemodified": 1790422200,
+   "numreplies": 0,
+   "attachment": false,
+   "attachments": [],
+   "pinned": false
+  },
+  {
+   "id": 7001,
+   "discussion": 601,
+   "name": "Bienvenida al curso",
+   "subject": "Bienvenida al curso",
+   "message": "<p>Adjunto el sílabo. El cronograma está en <a href=\"https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit\">este documento</a>.</p>",
+   "userfullname": "Docente Uno",
+   "created": 1788867000,
+   "modified": 1788867000,
+   "timemodified": 1788867000,
+   "numreplies": 0,
+   "attachment": true,
+   "attachments": [
+    {
+     "type": "file",
+     "filename": "silabo-matg1049.pdf",
+     "filepath": "/",
+     "filesize": 2136,
+     "fileurl": "{{BASE}}/webservice/pluginfile.php/502/mod_forum/attachment/7001/silabo-matg1049.pdf?forcedownload=1",
+     "timecreated": 1788867000,
+     "timemodified": 1788867000,
+     "mimetype": "application/pdf"
+    }
+   ],
+   "pinned": false
+  }
+ ],
+ "warnings": []
+}

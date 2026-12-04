@@ -1,0 +1,93 @@
+[
+ {
+  "id": 5,
+  "name": "Semana 2",
+  "summary": "",
+  "section": 1,
+  "visible": 1,
+  "uservisible": true,
+  "modules": [
+   {
+    "id": 211,
+    "modname": "resource",
+    "name": "Diapositivas de cinemática",
+    "instance": 55,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/resource/view.php?id=211",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "semana-2-cinematica.pptx",
+      "filepath": "/",
+      "filesize": 30110,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/530/mod_resource/content/1/semana-2-cinematica.pptx?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+     }
+    ]
+   },
+   {
+    "id": 212,
+    "modname": "resource",
+    "name": "Lectura en otro servidor",
+    "instance": 56,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/resource/view.php?id=212",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "lectura-ajena.pdf",
+      "filepath": "/",
+      "filesize": 2006,
+      "fileurl": "{{ELSEWHERE}}/webservice/pluginfile.php/531/mod_resource/content/1/lectura-ajena.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     }
+    ]
+   },
+   {
+    "id": 213,
+    "modname": "resource",
+    "name": "Lectura en el repositorio",
+    "instance": 57,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/resource/view.php?id=213",
+    "contents": [
+     {
+      "type": "file",
+      "filename": "lectura-repositorio.pdf",
+      "filepath": "/",
+      "filesize": 2006,
+      "fileurl": "{{BASE}}/webservice/pluginfile.php/532/mod_resource/content/1/lectura-repositorio.pdf?forcedownload=1",
+      "timecreated": 1788435000,
+      "timemodified": 1788435000,
+      "mimetype": "application/pdf"
+     }
+    ]
+   },
+   {
+    "id": 303,
+    "modname": "assign",
+    "name": "Informe de laboratorio 1",
+    "instance": 23,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/assign/view.php?id=303"
+   },
+   {
+    "id": 310,
+    "modname": "quiz",
+    "name": "Lección 1: Cinemática",
+    "instance": 31,
+    "visible": 1,
+    "uservisible": true,
+    "url": "{{BASE}}/mod/quiz/view.php?id=310"
+   }
+  ]
+ }
+]

@@ -1,0 +1,122 @@
+{
+ "courses": [
+  {
+   "id": 11,
+   "assignments": [
+    {
+     "id": 21,
+     "cmid": 301,
+     "course": 11,
+     "name": "Taller 2: Derivadas",
+     "intro": "<p>Resuelve los ejercicios de la especificación adjunta. Antes mira <a href=\"https://www.youtube.com/watch?v=e2e-derivadas\">este video</a>.</p>",
+     "nosubmissions": 0,
+     "duedate": 1790854200,
+     "cutoffdate": 1791027000,
+     "allowsubmissionsfromdate": 1788867000,
+     "grade": 10,
+     "teamsubmission": 0,
+     "configs": [
+      {
+       "plugin": "file",
+       "subtype": "assignsubmission",
+       "name": "enabled",
+       "value": "1"
+      },
+      {
+       "plugin": "file",
+       "subtype": "assignsubmission",
+       "name": "filetypeslist",
+       "value": ".pdf,.docx"
+      },
+      {
+       "plugin": "comments",
+       "subtype": "assignfeedback",
+       "name": "enabled",
+       "value": "1"
+      }
+     ],
+     "introattachments": [
+      {
+       "type": "file",
+       "filename": "taller-2-especificacion.pdf",
+       "filepath": "/",
+       "filesize": 877,
+       "fileurl": "{{BASE}}/webservice/pluginfile.php/501/mod_assign/introattachment/0/taller-2-especificacion.pdf?forcedownload=1",
+       "timecreated": 1788435000,
+       "timemodified": 1788435000,
+       "mimetype": "application/pdf"
+      }
+     ]
+    },
+    {
+     "id": 22,
+     "cmid": 302,
+     "course": 11,
+     "name": "Deber 1: Límites",
+     "intro": "<p>Calcula los límites de la lista.</p>",
+     "nosubmissions": 0,
+     "duedate": 1789731000,
+     "cutoffdate": 0,
+     "allowsubmissionsfromdate": 1788867000,
+     "grade": 10,
+     "teamsubmission": 0,
+     "configs": [
+      {
+       "plugin": "onlinetext",
+       "subtype": "assignsubmission",
+       "name": "enabled",
+       "value": "1"
+      },
+      {
+       "plugin": "comments",
+       "subtype": "assignfeedback",
+       "name": "enabled",
+       "value": "1"
+      }
+     ],
+     "introattachments": []
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "assignments": [
+    {
+     "id": 23,
+     "cmid": 303,
+     "course": 12,
+     "name": "Informe de laboratorio 1",
+     "intro": "<p>Informe del péndulo simple.</p>",
+     "nosubmissions": 0,
+     "duedate": 1791113400,
+     "cutoffdate": 0,
+     "allowsubmissionsfromdate": 1788867000,
+     "grade": 20,
+     "teamsubmission": 0,
+     "configs": [
+      {
+       "plugin": "file",
+       "subtype": "assignsubmission",
+       "name": "enabled",
+       "value": "1"
+      },
+      {
+       "plugin": "file",
+       "subtype": "assignsubmission",
+       "name": "filetypeslist",
+       "value": ""
+      },
+      {
+       "plugin": "comments",
+       "subtype": "assignfeedback",
+       "name": "enabled",
+       "value": "1"
+      }
+     ],
+     "introattachments": []
+    }
+   ]
+  }
+ ],
+ "warnings": []
+}
