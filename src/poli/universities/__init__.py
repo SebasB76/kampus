@@ -1,7 +1,7 @@
 """University packs: what poli knows about a university beyond "it runs Canvas" or "it runs Moodle".
 
 A pack is one TOML file in this folder (espol.toml is the model for a Canvas, mount-orange.toml for a Moodle): the
-address of its aula, which LMS it is, its time zone and its quirks. `search` matches a student's words against the
+address of its campus, which LMS it is, its time zone and its quirks. `search` matches a student's words against the
 packs first and then against Instructure's public school directory, the one the Canvas mobile app searches, so a
 Canvas university needs a pack only when it is missing there or behaves differently. Moodle has no such directory:
 a Moodle university is reached by its address (`detect_moodle` recognizes it) or by a pack.
@@ -119,7 +119,7 @@ def _directory(words: str) -> list[University]:
         response.raise_for_status()
         rows = response.json()
     except (requests.RequestException, ValueError) as exc:
-        raise DirectoryError(f"No pude buscar en el directorio de Canvas ({type(exc).__name__}).") from exc
+        raise DirectoryError(f"Couldn't search the Canvas school directory ({type(exc).__name__}).") from exc
     found = []
     for row in rows if isinstance(rows, list) else []:
         domain, name = str(row.get("domain") or ""), str(row.get("name") or "").strip()

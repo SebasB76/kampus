@@ -1,4 +1,4 @@
-"""Reads the aula virtual into the local store and records what changed.
+"""Reads the LMS into the local store and records what changed.
 
 A sync reads, per active course: assignments with the student's submission (and, for a Classic
 Quiz, its settings: one more read when its assignment changed), announcements, and the material catalog. It compares each item against the previous
@@ -7,7 +7,7 @@ snapshot and appends an `events` row for:
   new_course, new_assignment, due_changed, new_announcement,
   grade_posted, grade_changed, new_file, file_updated, new_link
 
-The catalog is every document the aula shows, downloaded or not: the Files listing (with its
+The catalog is every document the LMS shows, downloaded or not: the Files listing (with its
 folders), Modules (with the subheaders that split a week, «ANTES de clase…», and their outside
 links), and what Pages, the «Programa del curso», announcements (and their attachments) and
 assignments link to. Only metadata is read here; poli.materials downloads. What the catalog
@@ -112,17 +112,17 @@ class _Syncer:
     def emit(self, quiet: bool, kind: str, course: dict, ref_id: int, payload: dict) -> None:
         if quiet:
             return
-        payload = {"curso": course["name"], "curso_id": course["id"], **payload}
+        payload = {"course": course["name"], "course_id": course["id"], **payload}
         _record(self.conn, self.now_iso, kind, course["id"], ref_id, payload)
         self.events += 1
 
     def steps(self) -> tuple:
         """(resource, what the student calls it, its reader) for what is read course by course."""
-        return (("assignments", "tareas", self.assignments),
-                ("announcements", "anuncios", self.announcements),
-                ("files", "archivos", self.files),
-                ("staff", "profesores", lambda c, q: extras.staff(self, c, q)),
-                ("discussions", "foros", lambda c, q: extras.discussions(self, c, q)))
+        return (("assignments", "assignments", self.assignments),
+                ("announcements", "announcements", self.announcements),
+                ("files", "files", self.files),
+                ("staff", "instructors", lambda c, q: extras.staff(self, c, q)),
+                ("discussions", "forums", lambda c, q: extras.discussions(self, c, q)))
 
     def account(self, courses: list[dict]) -> None:
         """The reads that span every course."""
@@ -183,15 +183,15 @@ class _Syncer:
         for a in raw:
             if a.get("published") is False:
                 continue
-            bodies.append((f"Tarea «{a.get('name') or '(sin nombre)'}»", a.get("description"), []))
-            # Its own list of what the text links to: a file the folder listing already gave keeps «Archivos»
+            bodies.append((f"Assignment \"{a.get('name') or '(unnamed)'}\"", a.get("description"), []))
+            # Its own list of what the text links to: a file the folder listing already gave keeps "Files"
             # as its source, so the source alone loses which assignment hands it out.
             found = refs(a.get("description"), self.cfg.canvas_url)
             sub = a.get("submission") or {}
             row = {
                 "id": a["id"],
                 "course_id": course["id"],
-                "name": a.get("name") or "(sin nombre)",
+                "name": a.get("name") or "(unnamed)",
                 "due_at": timefmt.normalize(a.get("due_at")),
                 "lock_at": timefmt.normalize(a.get("lock_at")),
                 "html_url": a.get("html_url") or f"{self.cfg.canvas_url}/courses/{course['id']}/assignments/{a['id']}",
@@ -227,11 +227,11 @@ class _Syncer:
         self.read.setdefault(course["id"], set()).add("assignments")
 
     def store_assignment(self, course: dict, row: dict, quiet: bool, quiz: dict | None = None) -> None:
-        """Save one assignment as the aula has it now, and record what changed since the saved copy."""
+        """Save one assignment as the LMS has it now, and record what changed since the saved copy."""
         prev = self.conn.execute("SELECT * FROM assignments WHERE id = ?", (row["id"],)).fetchone()
         new_comments = _new_comments(prev, row["feedback"])
-        info = {"tarea": row["name"], "url": row["html_url"], "due_at": row["due_at"],
-                "puntos": row["points_possible"]}
+        info = {"assignment": row["name"], "url": row["html_url"], "due_at": row["due_at"],
+                "points": row["points_possible"]}
         if quiz:
             info["quiz"] = quiz
         if prev is None or not prev["active"]:
@@ -239,18 +239,18 @@ class _Syncer:
                 self.emit(quiet, "new_assignment", course, row["id"], info)
         else:
             if prev["due_at"] != row["due_at"]:
-                self.emit(quiet, "due_changed", course, row["id"], {**info, "due_at_anterior": prev["due_at"]})
+                self.emit(quiet, "due_changed", course, row["id"], {**info, "previous_due_at": prev["due_at"]})
             had_grade = prev["score"] is not None or prev["grade"] is not None
             has_grade = row["score"] is not None or row["grade"] is not None
-            grade_info = {**info, "nota": row["score"], "calificacion": row["grade"],
-                          **({"curso_stats": json.loads(row["stats"])} if row["stats"] else {})}
+            grade_info = {**info, "score": row["score"], "grade": row["grade"],
+                          **({"course_stats": json.loads(row["stats"])} if row["stats"] else {})}
             if has_grade and not had_grade and not row["excused"]:
                 self.emit(quiet, "grade_posted", course, row["id"],
                           {**grade_info, "feedback": json.loads(row["feedback"] or "{}") or None,
                            "points_deducted": row["points_deducted"]})
             elif has_grade and had_grade and (prev["score"], prev["grade"]) != (row["score"], row["grade"]):
                 self.emit(quiet, "grade_changed", course, row["id"],
-                          {**grade_info, "nota_anterior": prev["score"], "calificacion_anterior": prev["grade"],
+                          {**grade_info, "previous_score": prev["score"], "previous_grade": prev["grade"],
                            "feedback": {"comments": new_comments} if new_comments else None})
             elif new_comments:
                 self.emit(quiet, "comment_posted", course, row["id"], {**info, "feedback": {"comments": new_comments}})
@@ -287,7 +287,7 @@ class _Syncer:
         except (InvalidTokenError, ThrottledError):
             raise
         except CanvasError as exc:
-            log.warning("comentarios de %s: %s", course["name"], exc)
+            log.warning("comments of %s: %s", course["name"], exc)
             return None
         rubrics = {a["id"]: a.get("rubric") or [] for a in raw}
         result = {}
@@ -308,7 +308,7 @@ class _Syncer:
         except (InvalidTokenError, ThrottledError):
             raise
         except CanvasError as exc:  # only the album's grade packs need them; the next sync tries again
-            log.warning("grupos de tareas de %s: %s", course["name"], exc)
+            log.warning("assignment groups of %s: %s", course["name"], exc)
             return
         for g in groups:
             self.conn.execute("INSERT INTO assignment_groups(id, course_id, name) VALUES (?, ?, ?) "
@@ -332,7 +332,7 @@ class _Syncer:
             raise
         except CanvasError as exc:
             # The alert still goes out, without these details; the next sync tries again.
-            log.warning("cuestionario %s de %s: %s", a["quiz_id"], course["name"], exc)
+            log.warning("quiz %s of %s: %s", a["quiz_id"], course["name"], exc)
             return quiz_info(stored)
         quiz = {"assignment_id": a["id"], "quiz_id": a["quiz_id"], "question_count": q.get("question_count"),
                 "time_limit": q.get("time_limit"), "allowed_attempts": q.get("allowed_attempts"),
@@ -355,7 +355,7 @@ class _Syncer:
         )
         bodies = self.bodies.setdefault(course["id"], [])
         for t in raw if isinstance(raw, list) else []:
-            bodies.append((f"Anuncio «{t.get('title') or '(sin título)'}»", t.get("message"), t.get("attachments") or []))
+            bodies.append((f"Announcement \"{t.get('title') or '(untitled)'}\"", t.get("message"), t.get("attachments") or []))
             found = refs(t.get("message"), self.cfg.canvas_url)
             attached = [a["id"] for a in t.get("attachments") or [] if a.get("id")]
             material = json.dumps({"files": [fid for _, fid, _ in found.files] + attached,
@@ -363,7 +363,7 @@ class _Syncer:
             self.store_announcement(course, {
                 "id": t["id"],
                 "course_id": course["id"],
-                "title": t.get("title") or "(sin título)",
+                "title": t.get("title") or "(untitled)",
                 "message_text": html_to_text(t.get("message")),
                 "author": (t.get("author") or {}).get("display_name") or t.get("user_name"),
                 "posted_at": timefmt.normalize(t.get("posted_at")),
@@ -385,7 +385,7 @@ class _Syncer:
             {**row, "now": self.now_iso},
         )
         self.emit(quiet, "new_announcement", course, row["id"], {
-            "titulo": row["title"], "autor": row["author"], "texto": row["message_text"][:600], "url": row["html_url"],
+            "title": row["title"], "author": row["author"], "text": row["message_text"][:600], "url": row["html_url"],
         })
 
     # -- the material catalog ----------------------------------------------------------------
@@ -398,7 +398,7 @@ class _Syncer:
         listing_ok = True
         try:
             for f in self.client.iter_pages(f"courses/{cid}/files", {"sort": "updated_at", "order": "desc"}):
-                found[f["id"]] = {"file": f, "source": "Archivos", "quiet": quiet}
+                found[f["id"]] = {"file": f, "source": "Files", "quiet": quiet}
         except InvalidTokenError:
             raise
         except CanvasError as exc:
@@ -446,9 +446,9 @@ class _Syncer:
                                 continue
                         entry = found[fid]
                         if not entry.get("module"):
-                            entry.update(module=name, section=section, source=f"Módulo «{name}»")
+                            entry.update(module=name, section=section, source=f"Module \"{name}\"")
                     elif kind == "ExternalUrl" and item.get("external_url"):
-                        self._link(links, item["external_url"], item.get("title"), f"Módulo «{name}»", name, section,
+                        self._link(links, item["external_url"], item.get("title"), f"Module \"{name}\"", name, section,
                                    module_item=True)
                     elif kind == "Page" and item.get("page_url"):
                         module_pages.setdefault(item["page_url"], {"module": name, "section": section})
@@ -459,7 +459,7 @@ class _Syncer:
                 raise
             modules_ok = False
         if not listing_ok and not modules_ok:
-            raise CanvasError("no tengo acceso a Archivos ni a Módulos", 403)
+            raise CanvasError("no access to Files or Modules", 403)
         if modules_ok:
             if not reuse:
                 set_meta(self.conn, rechecked, self.now_iso)
@@ -505,7 +505,7 @@ class _Syncer:
         False when this sync could not read all of it (a source failed, or the budget ran out)."""
         cid = course["id"]
         complete = {"assignments", "announcements"} <= self.read.get(cid, set())
-        sources = [("Programa del curso", course.get("syllabus_body"), [])] + self.bodies.get(cid, [])
+        sources = [("Course syllabus", course.get("syllabus_body"), [])] + self.bodies.get(cid, [])
         for where, _, attachments in sources:
             for att in attachments:
                 if att.get("id") and att["id"] not in found:
@@ -596,7 +596,7 @@ class _Syncer:
                     continue
                 page_refs, title = Refs.from_json(json.loads(stored["refs"])), stored["title"]
             where = wanted[slug]
-            out.append((f"Página «{title}»", page_refs, where["module"], where["section"]))
+            out.append((f"Page \"{title}\"", page_refs, where["module"], where["section"]))
             for page_cid, sub in page_refs.pages:
                 if page_cid == cid and sub not in done:
                     wanted.setdefault(sub, where)
@@ -623,7 +623,7 @@ class _Syncer:
             row = {
                 "id": fid,
                 "course_id": cid,
-                "display_name": f.get("display_name") or f.get("filename") or f"archivo-{fid}",
+                "display_name": f.get("display_name") or f.get("filename") or f"file-{fid}",
                 "filename": f.get("filename"),
                 "content_type": f.get("content-type") or f.get("content_type"),
                 "size": f.get("size"),
@@ -633,12 +633,12 @@ class _Syncer:
                 "module": entry.get("module"),
                 "section": entry.get("section"),
                 "folder": entry.get("folder") or folders.get(f.get("folder_id")),
-                "source": entry.get("source") or "Archivos",
+                "source": entry.get("source") or "Files",
                 "download_url": entry.get("download_url"),
             }
             prev = self.conn.execute("SELECT * FROM files WHERE id = ?", (fid,)).fetchone()
-            info = {"archivo": row["display_name"], "modulo": row["module"], "seccion": row["section"],
-                    "origen": row["source"], "url": row["html_url"]}
+            info = {"file": row["display_name"], "module": row["module"], "section": row["section"],
+                    "source": row["source"], "url": row["html_url"]}
             if prev is None:
                 self.emit(entry["quiet"], "new_file", course, fid, info)
             elif prev["updated_at"] != row["updated_at"]:
@@ -676,8 +676,8 @@ class _Syncer:
             seen.append(link_id)
             if prev is None and link["module_item"]:
                 self.emit(quiet, "new_link", course, link_id, {
-                    "enlace": link["title"], "url": link["url"], "tipo": link["kind"], "acceso": link["access"],
-                    "modulo": link["module"], "seccion": link["section"]})
+                    "link": link["title"], "url": link["url"], "type": link["kind"], "access": link["access"],
+                    "module": link["module"], "section": link["section"]})
         return seen
 
     def _deactivate(self, table: str, course_id: int, seen: list[int]) -> None:
@@ -696,7 +696,7 @@ def _stats(raw: dict | None) -> str | None:
 
 
 def _rubric(a: dict) -> str | None:
-    """The rubric the professor attached in the aula, which Canvas sends with the assignment."""
+    """The rubric the professor attached in the LMS, which Canvas sends with the assignment."""
     criteria = a.get("rubric") or []
     if not criteria:
         return None
@@ -750,7 +750,7 @@ def _syncer(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, bu
 
 def sync(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, *,
          budget: int | None = None) -> SyncReport:
-    """Read everything once and record changes, whichever LMS the aula runs: `client` is a CanvasClient or a
+    """Read everything once and record changes, whichever LMS the LMS runs: `client` is a CanvasClient or a
     MoodleClient, and the syncer that matches it fills the same store. Caller holds `store.sync_lock`. `budget`:
     how many reads the catalog may spend following links (None: as many as it needs)."""
     first = get_meta(conn, "initialized") is None
@@ -765,7 +765,7 @@ def sync(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, *,
     for course in courses:
         known = s.upsert_course(course)
         if not first and not known:
-            s.emit(False, "new_course", course, course["id"], {"codigo": course["course_code"], "url": course["html_url"]})
+            s.emit(False, "new_course", course, course["id"], {"code": course["course_code"], "url": course["html_url"]})
         for resource, label, step in s.steps():
             baseline = _resource_key("seeded", course["id"], resource)
             failing = _resource_key("failing", course["id"], resource)
@@ -782,7 +782,7 @@ def sync(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, *,
                 if exc.status not in HIDDEN:
                     reads = int(get_meta(conn, failing) or 0) + 1
                     set_meta(conn, failing, str(reads))
-                    s.failed.append(FailedResource(course["id"], resource, f"los {label} de {course['name']}",
+                    s.failed.append(FailedResource(course["id"], resource, f"the {label} of {course['name']}",
                                                    reads, get_meta(conn, reported) is not None))
                     continue
             else:

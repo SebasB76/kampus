@@ -10,8 +10,6 @@ when the LMS is slow, and it knows what changed since the last time it looked.
 It only reads. It never submits, posts, marks anything as read or changes anything in your courses. The one thing
 it writes, and only on some Canvas sites, is the renewal of your own token (explained below).
 
-The commands and their output are in Spanish for now: poli started at a university in Ecuador.
-
 ## Install
 
 You need [uv](https://docs.astral.sh/uv/). It runs on Linux and macOS; on Windows, inside WSL.
@@ -37,14 +35,15 @@ it is Canvas or Moodle.
    ```
 
    ```text
-   ¿Cuál es tu universidad? universidad de los andes
-   Pega tu token de Canvas (uandes.instructure.com → Cuenta → Configuración → + Nuevo token de acceso):
-   ✓ Universidad de los Andes - Chile: token verificado y guardado.
-   ✓ Leí tus 6 materias.
+   Which university? (its name, or the address of its LMS) universidad de los andes
+   Paste your Canvas token (uandes.instructure.com → Account → Settings → + New Access Token):
+   ✓ Universidad de los Andes - Chile: token verified and saved in ~/.config/poli/token.env.
+   ✓ It lasts until the date you chose when you created it; when it expires, create another and run `poli login`.
+   ✓ Read your 6 courses.
    ```
 
 The token lasts until the date you chose. When it expires, create another one and run `poli login` again.
-`poli estado` tells you how it stands.
+`poli status` tells you how it stands.
 
 Some universities don't let students create tokens. `poli` doesn't work there yet.
 
@@ -53,14 +52,15 @@ Some universities don't let students create tokens. `poli` doesn't work there ye
 `poli` signs in the way the official Moodle app does, and gets the same token the app gets. There are two ways,
 depending on how you sign in to your LMS:
 
-- **With a Moodle username and password.** `poli login --url https://campus.your-university.edu --usuario your.username`
+- **With a Moodle username and password.** `poli login --url https://campus.your-university.edu --username your.username`
   asks for the password without showing it, exchanges it for the token and forgets it: it is never written to any
   file.
 
   ```text
-  Contraseña de your.username en campus.your-university.edu (no se guarda):
-  ✓ Universidad de Ejemplo (Moodle): token verificado y guardado.
-  ✓ Leí tus 6 materias.
+  Password for your.username at campus.your-university.edu (never saved):
+  ✓ Universidad de Ejemplo (Moodle): token verified and saved in ~/.config/poli/token.env.
+  ✓ It's the same token the Moodle app uses. Your university decides how long it lasts; when it stops working, run `poli login` again.
+  ✓ Read your 6 courses.
   ```
 
 - **With your university account** (Google, Microsoft or another single sign-on). There is no password `poli` can
@@ -79,7 +79,7 @@ What doesn't work with Moodle yet:
 - **A Moodle that only takes your university account but isn't set up to let the app sign in through the
   browser.** There the address from the second way answers «Plugin not enabled or configured». The official app
   can't sign in to that Moodle either.
-- **Messages, groups and peer reviews.** `poli mensajes` comes back empty: Moodle messages don't belong to a course.
+- **Messages, groups and peer reviews.** `poli messages` comes back empty: Moodle messages don't belong to a course.
 - **Content that isn't a file.** Pages, books, lessons, SCORM and H5P show up in the course list with their link,
   but `poli` doesn't download their content. It does download files, folders, attachments of assignments and
   announcements, and course files linked from a text.
@@ -133,12 +133,12 @@ To add yours, copy one of those files with your university's name and open a pul
 ## Use it
 
 ```bash
-poli tareas --dias 7          # what's due this week
-poli anuncios --curso calculo # announcements of one course
-poli notas                    # grades
-poli archivos --curso fisica --nombre "semana 3"   # course files
-poli archivos bajar 12345     # download one
-poli buscar "chain rule"      # search inside downloaded material
+poli assignments --days 7            # what's due this week
+poli announcements --course calculus # announcements of one course
+poli grades
+poli files --course physics --name "week 3"
+poli files download 12345
+poli search "chain rule"             # search inside downloaded material
 ```
 
 Every command takes `--json` for agents. `poli --help` lists them all.
@@ -180,7 +180,7 @@ max_file_mb = 200             # skip larger files
 data_dir = "~/.local/share/poli"   # the local copy and downloaded material
 ```
 
-Scanned pages are read with OCR if you have `tesseract` installed with its Spanish model (`poli ocr`).
+Scanned pages are read with OCR if you have `tesseract` installed with its English and Spanish models (`poli ocr`).
 
 ## License
 

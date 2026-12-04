@@ -78,13 +78,13 @@ class MoodleClient:
 
     def call(self, function: str, params: dict | None = None) -> Any:
         if function not in READ_FUNCTIONS:
-            raise CanvasError(f"{function} no está entre las lecturas permitidas; no se envía.")
+            raise CanvasError(f"{function} is not one of the allowed reads; not sent.")
         data = {**_flatten(params or {}), "wstoken": self._token, "wsfunction": function, "moodlewsrestformat": "json"}
         resp = self._post(f"{self.base_url}/webservice/rest/server.php", data)
         try:
             answer = resp.json()
         except ValueError as exc:
-            raise CanvasError(f"Moodle no respondió JSON para {function}") from exc
+            raise CanvasError(f"Moodle didn't answer JSON for {function}") from exc
         if isinstance(answer, dict) and answer.get("exception"):
             raise _error(answer, function)
         return answer
@@ -93,7 +93,7 @@ class MoodleClient:
         """Download a file to `dest`; returns the size written. The token goes only to the university's host: a
         file kept elsewhere (a repository link) is fetched from there without it."""
         if urlsplit(url).netloc != self._host:
-            raise CanvasError(f"URL fuera del aula virtual, no se consulta: {url}")
+            raise CanvasError(f"Not the LMS's address, not requested: {url}")
         resp = self._post(url, {"token": self._token}, stream=True, redirects=True)
         tmp = dest.with_name(dest.name + ".part")
         size = 0
@@ -115,7 +115,7 @@ class MoodleClient:
                     fh.write(chunk)
             tmp.replace(dest)
         except (requests.RequestException, OSError) as exc:
-            raise CanvasError(f"No pude bajar {dest.name}: {exc}") from exc
+            raise CanvasError(f"Couldn't download {dest.name}: {exc}") from exc
         finally:
             resp.close()
             tmp.unlink(missing_ok=True)
@@ -133,7 +133,7 @@ class MoodleClient:
                 resp = self._send(url, data, stream, redirects)
             except requests.RequestException as exc:
                 if attempt == MAX_RETRIES:
-                    raise CanvasError(f"No pude conectar con el aula virtual: {exc}") from exc
+                    raise CanvasError(f"Couldn't connect to the LMS: {exc}") from exc
                 self._sleep(delay)
                 delay = min(delay * 2, 60)
                 continue
@@ -143,20 +143,20 @@ class MoodleClient:
                     break
                 retry_after = resp.headers.get("Retry-After")
                 wait = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else delay
-                log.warning("Moodle respondió %s; espero %.1fs", resp.status_code, wait)
+                log.warning("Moodle answered %s; waiting %.1fs", resp.status_code, wait)
                 resp.close()
                 self._sleep(wait)
                 delay = min(delay * 2, 60)
                 continue
             if resp.status_code >= 400:
-                raise CanvasError(f"Moodle respondió {resp.status_code} para {urlsplit(url).path}", resp.status_code)
+                raise CanvasError(f"Moodle answered {resp.status_code} for {urlsplit(url).path}", resp.status_code)
             if resp.status_code >= 300:
-                raise CanvasError(f"Moodle redirige {urlsplit(url).path} a otra dirección; corre `poli login` con "
-                                  "la dirección que abres en el navegador.", resp.status_code)
+                raise CanvasError(f"Moodle redirects {urlsplit(url).path} elsewhere; run `poli login` with "
+                                  "the address you open in your browser.", resp.status_code)
             return resp
         if resp.status_code == 429:
-            raise ThrottledError(f"el aula virtual sigue pidiendo bajar el ritmo ({resp.status_code})", 429)
-        raise CanvasError(f"Moodle sigue fallando ({resp.status_code}) para {urlsplit(url).path}", resp.status_code)
+            raise ThrottledError(f"the LMS keeps asking to slow down ({resp.status_code})", 429)
+        raise CanvasError(f"Moodle keeps failing ({resp.status_code}) for {urlsplit(url).path}", resp.status_code)
 
     def _send(self, url: str, data: dict, stream: bool, redirects: bool) -> requests.Response:
         resp = self._session.post(url, data=data, timeout=self._timeout, stream=stream, allow_redirects=False)
@@ -203,11 +203,11 @@ def _error(answer: dict, what: str) -> CanvasError:
     code = str(answer.get("errorcode") or "")
     message = str(answer.get("message") or answer.get("error") or code)
     if code == "invalidtoken" or code == "accessexception" and "token" in message.lower():
-        return InvalidTokenError("El token de Moodle no es válido o expiró. Corre `poli login`.", 401)
+        return InvalidTokenError("The Moodle token is invalid or expired. Run `poli login`.", 401)
     if code == "sitemaintenance":
-        return CanvasError("Moodle está en mantenimiento; prueba más tarde.", 503)
+        return CanvasError("Moodle is under maintenance; try again later.", 503)
     hidden = code in HIDDEN_CODES or code.startswith("nopermission")
-    return CanvasError(f"Moodle no dio {what}: {message}", 403 if hidden else 400)
+    return CanvasError(f"Moodle didn't give {what}: {message}", 403 if hidden else 400)
 
 
 # -- without a token --------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ def public_config(base_url: str) -> dict | None:
                              json=[{"index": 0, "methodname": call, "args": {}}],
                              headers={"User-Agent": USER_AGENT}, timeout=15, allow_redirects=False)
     except requests.RequestException as exc:
-        raise CanvasError(f"No pude conectar con {urlsplit(base_url).netloc} ({type(exc).__name__}).") from exc
+        raise CanvasError(f"Couldn't connect to {urlsplit(base_url).netloc} ({type(exc).__name__}).") from exc
     try:
         answer = resp.json()
     except ValueError:
@@ -250,20 +250,20 @@ def request_token(base_url: str, username: str, password: str) -> str:
                              data={"username": username, "password": password, "service": SERVICE},
                              headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, allow_redirects=False)
     except requests.RequestException as exc:
-        raise CanvasError(f"No pude conectar con Moodle ({type(exc).__name__}).") from None
+        raise CanvasError(f"Couldn't connect to Moodle ({type(exc).__name__}).") from None
     try:
         answer = resp.json()
     except ValueError:
-        raise CanvasError("Moodle no respondió JSON al pedir el token; revisa la dirección.") from None
+        raise CanvasError("Moodle didn't answer JSON when asked for the token; check the address.") from None
     token = answer.get("token") if isinstance(answer, dict) else None
     if token:
         return str(token)
     code = answer.get("errorcode") if isinstance(answer, dict) else None
     if code == "invalidlogin":
-        raise CanvasError("Moodle no aceptó ese usuario y contraseña. Si entras con Google, Microsoft o la cuenta "
-                          "de tu universidad, corre `poli login` sin `--usuario`.")
-    reason = (answer.get("error") if isinstance(answer, dict) else None) or "no dio un token"
-    raise CanvasError(f"Moodle no entregó el token: {reason}")
+        raise CanvasError("Moodle didn't accept that username and password. If you sign in with Google, Microsoft or "
+                          "your university account, run `poli login` without `--username`.")
+    reason = (answer.get("error") if isinstance(answer, dict) else None) or "it gave no token"
+    raise CanvasError(f"Moodle didn't hand over the token: {reason}")
 
 
 def pasted_token(text: str, *, base_url: str | None = None, passport: str | None = None) -> str:
@@ -273,14 +273,14 @@ def pasted_token(text: str, *, base_url: str | None = None, passport: str | None
     text = text.strip()
     if "token=" not in text:
         if not text or " " in text:
-            raise CanvasError("No recibí ningún token.")
+            raise CanvasError("No token received.")
         return text
     try:
         parts = base64.b64decode(text.split("token=", 1)[1].split("&")[0].strip(), validate=True).decode().split(":::")
     except (binascii.Error, UnicodeDecodeError):
         parts = []
     if len(parts) < 2 or not parts[1]:
-        raise CanvasError("Esa dirección no trae un token de Moodle; cópiala entera, desde `moodlemobile://`.")
+        raise CanvasError("That address carries no Moodle token; copy all of it, from `moodlemobile://`.")
     if passport and parts[0] != hashlib.md5(f"{(base_url or '').rstrip('/')}{passport}".encode(), usedforsecurity=False).hexdigest():
-        raise CanvasError("Esa dirección es de otro intento o de otro Moodle; abre de nuevo la que te acabo de dar.")
+        raise CanvasError("That address is from another attempt or another Moodle; open the one just given again.")
     return parts[1]

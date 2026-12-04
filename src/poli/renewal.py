@@ -36,7 +36,7 @@ PROBE_CREATED = "canvas_renewal_probe_created_at"
 PROBE_ID = "canvas_renewal_probe_id"
 DISABLED = "canvas_renewal_disabled"
 PROBE_TOKEN_KEY = "CANVAS_TOKEN_PROBE"
-PURPOSE = "poli (renovación automática)"
+PURPOSE = "poli (automatic renewal)"
 
 PROBE_MARGIN = timedelta(minutes=10)
 PERMANENT_EXPIRY = timedelta(days=119)
@@ -53,7 +53,7 @@ class TokenRefusedError(RenewalError):
     """Canvas answered 401 "Invalid access token" to the token the request carried."""
 
     def __init__(self, token: str):
-        super().__init__("Canvas rechazó el token actual (401): la cadena se cortó", 401)
+        super().__init__("Canvas refused the current token (401): the chain broke", 401)
         self.fingerprint = token_fingerprint(token)
 
 
@@ -111,7 +111,7 @@ class TokenRenewal:
         values = load_secret_values()
         current = values.get("CANVAS_TOKEN", "")
         if not current:
-            raise RenewalError("Todavía no tienes un token guardado: corre `poli login`.")
+            raise RenewalError("No token saved yet: run `poli login`.")
 
         if get_meta(self.conn, DISABLED) == "server-fixed":
             return RenewalResult(server_fixed=True)
@@ -143,7 +143,7 @@ class TokenRenewal:
         successor = self._secret(token_data)
         successor_id = self._integer(token_data.get("id"))
         if not successor or successor_id is None:
-            raise RenewalError("Canvas creó un reemplazo incompleto; conservé el token actual")
+            raise RenewalError("Canvas created an incomplete replacement; kept the current token")
         self._verify(successor)
 
         probe = values.get(PROBE_TOKEN_KEY, "")
@@ -170,7 +170,7 @@ class TokenRenewal:
     def reseed(self, token: str) -> RenewalResult:
         token = token.strip()
         if not token:
-            raise RenewalError("No recibí ningún token")
+            raise RenewalError("No token received")
         self._verify(token)
         update_secret_values({"CANVAS_TOKEN": token}, remove=(PROBE_TOKEN_KEY,))
         delete_meta(self.conn, CURRENT_FINGERPRINT, CURRENT_CREATED, CURRENT_ID,
@@ -192,7 +192,7 @@ class TokenRenewal:
         probe_id = self._integer(get_meta(self.conn, PROBE_ID))
         fixed = response.status_code == 200
         if not fixed and not (response.status_code == 401 and self._is_bad_token(response)):
-            raise RenewalError("No pude comprobar el token sonda; lo intentaré otra vez", response.status_code)
+            raise RenewalError("Couldn't check the probe token; will try again", response.status_code)
         if probe_id is not None:
             self._delete(current, probe_id)
         update_secret_values({}, remove=(PROBE_TOKEN_KEY,))
@@ -211,19 +211,19 @@ class TokenRenewal:
         if response.status_code == 401 and self._is_bad_token(response):
             raise TokenRefusedError(token)
         if response.status_code == 403:
-            raise RenewalError("Canvas no permitió crear el token de reemplazo (403)", 403)
+            raise RenewalError("Canvas didn't allow creating the replacement token (403)", 403)
         if response.status_code >= 400:
-            raise RenewalError(f"Canvas rechazó la renovación ({response.status_code})", response.status_code)
+            raise RenewalError(f"Canvas refused the renewal ({response.status_code})", response.status_code)
         try:
             data = response.json()
         except ValueError as exc:
-            raise RenewalError("Canvas no devolvió JSON al crear el reemplazo") from exc
+            raise RenewalError("Canvas returned no JSON when creating the replacement") from exc
         return data if isinstance(data, dict) else {}
 
     def _verify(self, token: str) -> None:
         response = self._request("GET", "/users/self", token)
         if response.status_code != 200:
-            raise RenewalError(f"Canvas no aceptó el token nuevo ({response.status_code}); conservé el anterior",
+            raise RenewalError(f"Canvas didn't accept the new token ({response.status_code}); kept the previous one",
                                response.status_code)
 
     def revoke(self) -> int:
@@ -281,19 +281,19 @@ class TokenRenewal:
         if response.status_code == 401 and self._is_bad_token(response):
             raise TokenRefusedError(current)
         if response.status_code not in (200, 204, 404):
-            raise RenewalError(f"El reemplazo funciona, pero Canvas no borró el token anterior "
+            raise RenewalError(f"The replacement works, but Canvas didn't delete the previous token "
                                f"({response.status_code})", response.status_code)
 
     def _request(self, method: str, path: str, token: str, **kwargs) -> requests.Response:
         url = path if path.startswith(("http://", "https://")) else self.api + path
         if urlsplit(url).netloc != self.host:
-            raise RenewalError("La renovación intentó salir del dominio del aula")
+            raise RenewalError("The renewal tried to leave the LMS's domain")
         try:
             return requests.request(method, url, headers={"Authorization": f"Bearer {token}",
                                                            "User-Agent": "poli/0.1"},
                                     timeout=TIMEOUT, allow_redirects=False, **kwargs)
         except requests.RequestException as exc:
-            raise RenewalError(f"No pude conectar con Canvas para renovar ({type(exc).__name__})") from None
+            raise RenewalError(f"Couldn't connect to Canvas to renew ({type(exc).__name__})") from None
 
     @staticmethod
     def _secret(data: dict[str, Any]) -> str:

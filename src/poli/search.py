@@ -92,7 +92,7 @@ def search(conn: sqlite3.Connection, question: str, *, course_ids: list[int] | N
             hits.append({
                 "file": r["display_name"], "file_id": r["file_id"], "course": r["course_name"],
                 "module": r["module"], "section": r["section"], "folder": r["folder"],
-                "unit": extract.UNIT.get(Path(r["local_path"] or r["display_name"]).suffix.lower().lstrip("."), "página"),
+                "unit": extract.UNIT.get(Path(r["local_path"] or r["display_name"]).suffix.lower().lstrip("."), "page"),
                 "page": int(r["page"]), "snippet": " ".join(r["snippet"].split()), "text": r["text"],
                 "url": r["html_url"], "local_path": r["local_path"], "language": r["language"] or None,
                 "priority": "libro principal" if r["file_id"] in prefer else "semestre anterior" if old else None,

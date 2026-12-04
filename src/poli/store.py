@@ -1,4 +1,4 @@
-"""Local SQLite store: the last known state of the aula virtual plus derived data.
+"""Local SQLite store: the last known state of the LMS plus derived data.
 
 Tables:
   meta           key/value (last sync time, initialized flag, which course
@@ -6,7 +6,7 @@ Tables:
                  ones are failing and whether that was already reported)
   courses, assignments, announcements, files
                  the latest snapshot read from Canvas. `files` is the material catalog: every
-                 document of a course wherever the aula shows it (Files, Modules, Pages, the
+                 document of a course wherever the LMS shows it (Files, Modules, Pages, the
                  «Programa del curso», announcements, assignments), downloaded or not, plus
                  material that never came from Canvas (negative ids: a public link fetched,
                  a PDF the student handed over). An announcement keeps the files and links it
@@ -18,7 +18,7 @@ Tables:
                  (Canvas refuses them to a student before an attempt)
   pages          the course Pages already read, with the files and links they point to
   module_items   every item of the course's Modules in the order the student sees them (titles, files,
-                 videos, pages, assignments, outside tools like Perusall, links), each with its aula link
+                 videos, pages, assignments, outside tools like Perusall, links), each with its LMS link
   unreachable    files linked somewhere that this student cannot open (retried weekly)
   file_keys      Moodle only: its files have an address but no id, so each one gets a number here the first time
                  it is seen, and keeps it
@@ -29,7 +29,7 @@ Tables:
                  assignments the student says were handed in outside Canvas (on paper, by email, in
                  the lab): counted as submitted everywhere, since Canvas never learns about them
   assignment_delivery
-                 how the student says an assignment is handed in, when the aula and its instructions read
+                 how the student says an assignment is handed in, when the LMS and its instructions read
                  otherwise (queries.delivery): it wins over both
   chunks         full-text index (FTS5) of downloaded course material, one row per page
   ocr_pages      the PDF pages that are only an image, by the SHA-256 of their file (`files.digest`), with
@@ -373,7 +373,7 @@ def set_marked_submitted(conn: sqlite3.Connection, assignment_id: int, marked: b
 
 
 def set_delivery(conn: sqlite3.Connection, assignment_id: int, kind: str | None, now: str) -> None:
-    """The student's word on how an assignment is handed in; None goes back to what the aula says."""
+    """The student's word on how an assignment is handed in; None goes back to what the LMS says."""
     if kind is None:
         conn.execute("DELETE FROM assignment_delivery WHERE assignment_id = ?", (assignment_id,))
     else:
@@ -400,7 +400,7 @@ def file_lock(data_dir: Path, name: str, *, wait: bool = True) -> Iterator[bool]
 
 
 def sync_lock(data_dir: Path, *, wait: bool = True):
-    """One sync at a time, whether it comes from the bot or from `aula`."""
+    """One sync at a time, whether it comes from the bot or from `campus`."""
     return file_lock(data_dir, "sync.lock", wait=wait)
 
 

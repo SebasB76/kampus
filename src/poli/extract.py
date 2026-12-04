@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 # What a "page" means for each format, used when citing.
-UNIT = {"pdf": "página", "pptx": "diapositiva", "docx": "sección", "doc": "sección", "html": "sección", "xlsx": "hoja"}
+UNIT = {"pdf": "page", "pptx": "slide", "docx": "section", "doc": "section", "html": "section", "xlsx": "sheet"}
 
 DOCX_SECTION_CHARS = 1800
 PAGE_IMAGE_EDGE = 1600  # pixels on the long side: readable, and still well under the model's image limits
@@ -37,7 +37,7 @@ def extract(path: Path) -> list[tuple[int, str]]:
         return _html(path)
     if ext == "xlsx":
         return _xlsx(path)
-    raise ValueError(f"Formato no soportado: {path.suffix}")
+    raise ValueError(f"Unsupported format: {path.suffix}")
 
 
 def layout_text(path: Path, max_pages: int = 12) -> str:
@@ -60,7 +60,7 @@ def render_page(path: Path, number: int) -> bytes:
     pdf = pdfium.PdfDocument(str(path))
     try:
         if not 1 <= number <= len(pdf):
-            raise ValueError(f"{path.name} tiene {len(pdf)} páginas; no hay página {number}.")
+            raise ValueError(f"{path.name} has {len(pdf)} pages; there is no page {number}.")
         page = pdf[number - 1]
         width, height = page.get_size()
         image = page.render(scale=PAGE_IMAGE_EDGE / max(width, height, 1)).to_pil().convert("RGB")
@@ -132,7 +132,7 @@ def _doc(path: Path) -> list[tuple[int, str]]:
     """A Word 97 file (a professor's old template): LibreOffice turns it into a .docx first."""
     office = shutil.which("soffice") or shutil.which("libreoffice")
     if office is None:
-        raise ValueError("Leer un .doc necesita LibreOffice (soffice)")
+        raise ValueError("Reading a .doc needs LibreOffice (soffice)")
     with tempfile.TemporaryDirectory() as out:
         # Its own profile: a LibreOffice the student has open would otherwise take the job and convert nothing.
         subprocess.run([office, f"-env:UserInstallation=file://{out}/profile", "--headless", "--convert-to", "docx",
@@ -169,7 +169,7 @@ def _xlsx(path: Path) -> list[tuple[int, str]]:
                 cells.pop()
             if any(cells):
                 rows.append(" | ".join(cells))
-        sheets.append((number, f"Hoja «{sheet.title}»\n" + "\n".join(rows) if rows else ""))
+        sheets.append((number, f"Sheet \"{sheet.title}\"\n" + "\n".join(rows) if rows else ""))
     book.close()
     return sheets
 

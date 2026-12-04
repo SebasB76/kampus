@@ -51,12 +51,12 @@ class MaterialResult:
 def slug(value: str) -> str:
     value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
     value = re.sub(r"[^A-Za-z0-9._ -]+", "", value).strip().replace(" ", "-")
-    return re.sub(r"-{2,}", "-", value)[:80] or "curso"
+    return re.sub(r"-{2,}", "-", value)[:80] or "course"
 
 
 def safe_filename(value: str) -> str:
     value = value.replace("/", "-").replace("\\", "-").replace("\x00", "").strip(". ")
-    return value[:150] or "archivo"
+    return value[:150] or "file"
 
 
 def extension(row: sqlite3.Row) -> str:
@@ -87,11 +87,11 @@ def _meta(client: CanvasClient, row: sqlite3.Row) -> dict:
                 raise
     if row["download_url"]:
         return {"url": row["download_url"]}
-    raise CanvasError(f"No tengo acceso a {row['display_name']} en el aula virtual", 403)
+    raise CanvasError(f"No access to {row['display_name']} in the LMS", 403)
 
 
 def download(conn: sqlite3.Connection, client, cfg: CoreConfig, file_id: int, *, force: bool = False) -> Path:
-    """Download one file (a read: `client` is the aula's read-only client) into its course folder; returns the
+    """Download one file (a read: `client` is the LMS's read-only client) into its course folder; returns the
     local path."""
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
@@ -100,17 +100,17 @@ def download(conn: sqlite3.Connection, client, cfg: CoreConfig, file_id: int, *,
     if file_id < 0:  # never came from Canvas: it is the copy we have, or nothing
         if here and here.exists():
             return here
-        raise CanvasError(f"{row['display_name']} ya no está en esta computadora")
+        raise CanvasError(f"{row['display_name']} is no longer on this computer")
     if not force and here and row["downloaded_version"] == row["updated_at"] and here.exists():
         return here
     cap = int(cfg.max_file_mb * 1024 * 1024)
     if row["size"] and row["size"] > cap:
-        raise CanvasError(f"{row['display_name']} pesa {row['size'] / 1024 / 1024:.0f} MB, más que el tope de "
-                          f"{cfg.max_file_mb:g} MB (material.tamano_maximo_mb en config.toml)")
+        raise CanvasError(f"{row['display_name']} is {row['size'] / 1024 / 1024:.0f} MB, more than the limit of "
+                          f"{cfg.max_file_mb:g} MB (material.max_file_mb in config.toml)")
     # Moodle's catalog already carries each file's address; Canvas hands out a fresh one per download.
     url = row["download_url"] if cfg.lms == MOODLE else _meta(client, row).get("url")
     if not url:
-        raise CanvasError(f"El aula no da enlace de descarga para {row['display_name']}")
+        raise CanvasError(f"The LMS gives no download link for {row['display_name']}")
     folder = course_dir(conn, cfg, row["course_id"])
     if here:
         dest = here
@@ -133,8 +133,8 @@ def download(conn: sqlite3.Connection, client, cfg: CoreConfig, file_id: int, *,
 
 def _status(pages: list[tuple[int, str]], ext: str) -> str:
     if ext == "pdf" and pages and sum(len(text) < SCANNED_CHARS for _, text in pages) * 2 > len(pages):
-        return "escaneado"
-    return "ok" if any(text for _, text in pages) else "sin_texto"
+        return "scanned"
+    return "ok" if any(text for _, text in pages) else "no_text"
 
 
 def file_digest(path: Path) -> str:
@@ -166,11 +166,11 @@ def index(conn: sqlite3.Connection, file_id: int) -> str:
     try:
         pages = extract.extract(path)
     except ValueError:
-        status = "no_soportado"
+        status = "unsupported"
         pages = []
     except Exception as exc:
-        log.warning("No pude leer %s: %s", path.name, exc)
-        status = "error_lectura"
+        log.warning("Couldn't read %s: %s", path.name, exc)
+        status = "read_error"
         pages = []
     else:
         status = _status(pages, path.suffix.lower().lstrip("."))
@@ -213,7 +213,7 @@ def backfill(conn: sqlite3.Connection) -> None:
     """What files indexed by an earlier version lack: their language, whether they are a scan, a
     syllabus' books, and their pages with no text queued for OCR. From the index already there: nothing
     is read again from Canvas."""
-    rows = conn.execute("SELECT * FROM files WHERE index_status IN ('ok', 'sin_texto') AND language IS NULL").fetchall()
+    rows = conn.execute("SELECT * FROM files WHERE index_status IN ('ok', 'no_text') AND language IS NULL").fetchall()
     for row in rows:
         by_page: dict[int, int] = {}
         text = []
@@ -224,17 +224,17 @@ def backfill(conn: sqlite3.Connection) -> None:
         total = row["pages"] or len(by_page)
         status = row["index_status"]
         if extension(row) == "pdf" and total and sum(n >= SCANNED_CHARS for n in by_page.values()) * 2 < total:
-            status = "escaneado"
+            status = "scanned"
         conn.execute("UPDATE files SET language = ?, index_status = ? WHERE id = ?",
                      (catalog.language("\n".join(text)) or "", status, row["id"]))
     for row in conn.execute("SELECT f.* FROM files f LEFT JOIN bibliography b ON b.file_id = f.id WHERE b.file_id IS NULL"
-                            " AND f.index_status IN ('ok', 'escaneado') AND f.local_path IS NOT NULL").fetchall():
+                            " AND f.index_status IN ('ok', 'scanned') AND f.local_path IS NOT NULL").fetchall():
         if is_syllabus(row) and Path(row["local_path"]).exists():
             pages = [(int(c["page"]), c["text"]) for c in
                      conn.execute("SELECT page, text FROM chunks WHERE file_id = ? ORDER BY rowid", (row["id"],))]
             _store_bibliography(conn, row, _bibliography(Path(row["local_path"]), pages))
     for row in conn.execute("SELECT * FROM files WHERE digest IS NULL AND pages > 0 AND local_path LIKE '%.pdf'"
-                            " AND index_status IN ('ok', 'escaneado')").fetchall():
+                            " AND index_status IN ('ok', 'scanned')").fetchall():
         path = Path(row["local_path"])
         if not path.exists():
             continue
@@ -289,7 +289,7 @@ def read_scans(conn: sqlite3.Connection, cfg: CoreConfig, *, seconds: float | No
             try:
                 text, confidence = ocr.read_page(eng, path, number, background=background)
             except Exception as exc:  # a page tesseract cannot read stays an image for ver_pagina
-                log.warning("OCR de %s p.%d: %s", path.name, number, exc)
+                log.warning("OCR of %s p.%d: %s", path.name, number, exc)
                 text, confidence = "", None
             if len(text) < SCANNED_CHARS:
                 text = ""  # a blank page, or a figure with a stray letter: nothing to search
@@ -321,8 +321,8 @@ def sync_materials(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConf
         if current:
             continue
         if row["size"] and row["size"] > max_bytes:
-            if row["index_status"] != "muy_grande":
-                conn.execute("UPDATE files SET index_status = 'muy_grande' WHERE id = ?", (row["id"],))
+            if row["index_status"] != "too_large":
+                conn.execute("UPDATE files SET index_status = 'too_large' WHERE id = ?", (row["id"],))
                 conn.commit()
             continue
         if used and used + (row["size"] or 0) > budget:
@@ -334,7 +334,7 @@ def sync_materials(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConf
             raise
         except CanvasError as exc:
             log.warning("%s: %s", row["display_name"], exc)
-            status = "error_descarga"
+            status = "download_error"
         results.append(MaterialResult(row["id"], row["display_name"], status))
     return results
 

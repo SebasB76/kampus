@@ -51,7 +51,7 @@ def engine(data_dir: Path) -> Engine | None:
     try:
         out = subprocess.run([*candidate._base(), "--list-langs"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("tesseract no responde: %s", exc)
+        log.warning("tesseract doesn't answer: %s", exc)
         return None
     have = {line.strip() for line in out.stdout.splitlines()[1:]} if out.returncode == 0 else set()
     languages = [lang for lang in LANGUAGES if lang in have]
@@ -79,7 +79,7 @@ def read_page(eng: Engine, path: Path, number: int, *, background: bool = False)
         # one core, at low priority in the poll: the PC stays usable while a scanned book is read
         env={**os.environ, "OMP_THREAD_LIMIT": "1"}, preexec_fn=(lambda: os.nice(10)) if background else None)
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.decode(errors="replace").strip()[-300:] or f"tesseract salió con {out.returncode}")
+        raise RuntimeError(out.stderr.decode(errors="replace").strip()[-300:] or f"tesseract exited with {out.returncode}")
     return parse_tsv(out.stdout.decode("utf-8", errors="replace"))
 
 
