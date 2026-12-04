@@ -1,0 +1,10 @@
+{
+ "sitename": "Universidad Moodle de Ejemplo",
+ "username": "estudiante",
+ "fullname": "Estudiante E2E",
+ "userid": 7,
+ "siteurl": "{{BASE}}",
+ "downloadfiles": 1,
+ "release": "4.5 (Build: e2e)",
+ "functions": []
+}

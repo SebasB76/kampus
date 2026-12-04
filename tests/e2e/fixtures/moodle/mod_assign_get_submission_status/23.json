@@ -1,0 +1,19 @@
+{
+ "lastattempt": {
+  "submissionsenabled": true,
+  "locked": false,
+  "graded": false,
+  "gradingstatus": "notgraded",
+  "extensionduedate": null,
+  "submission": {
+   "id": 91,
+   "userid": 7,
+   "status": "submitted",
+   "timecreated": 1790508600,
+   "timemodified": 1790508600,
+   "assignment": 23,
+   "plugins": []
+  }
+ },
+ "warnings": []
+}

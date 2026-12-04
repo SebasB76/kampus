@@ -1,0 +1,30 @@
+{
+ "events": [
+  {
+   "id": 801,
+   "name": "Examen parcial de Cálculo",
+   "description": "<p>Trae calculadora científica.</p>",
+   "courseid": 11,
+   "modulename": "",
+   "instance": null,
+   "eventtype": "course",
+   "timestart": 1791027000,
+   "timeduration": 7200,
+   "visible": 1,
+   "location": "Aula 204"
+  },
+  {
+   "id": 802,
+   "name": "Taller 2: Derivadas está en fecha de entrega",
+   "description": "",
+   "courseid": 11,
+   "modulename": "assign",
+   "instance": 21,
+   "eventtype": "due",
+   "timestart": 1790854200,
+   "timeduration": 0,
+   "visible": 1
+  }
+ ],
+ "warnings": []
+}

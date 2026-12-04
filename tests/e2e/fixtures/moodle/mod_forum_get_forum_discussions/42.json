@@ -1,0 +1,20 @@
+{
+ "discussions": [
+  {
+   "id": 9001,
+   "discussion": 611,
+   "name": "Duda sobre la regla de la cadena",
+   "subject": "Duda sobre la regla de la cadena",
+   "message": "<p>¿Cuándo se aplica dos veces?</p>",
+   "userfullname": "Estudiante Dos",
+   "created": 1790335800,
+   "modified": 1790335800,
+   "timemodified": 1790508600,
+   "numreplies": 2,
+   "attachment": false,
+   "attachments": [],
+   "pinned": false
+  }
+ ],
+ "warnings": []
+}

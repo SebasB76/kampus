@@ -42,7 +42,7 @@ from poli.canvas import (
     ThrottledError,
 )
 from poli.catalog import Refs, classify, clean_title, html_to_text, mark_duplicates, refs, term_year
-from poli.config import CoreConfig
+from poli.config import MOODLE, CoreConfig
 from poli.queries import quiz_info
 from poli.store import delete_meta, get_meta, set_meta
 
@@ -115,6 +115,18 @@ class _Syncer:
         payload = {"curso": course["name"], "curso_id": course["id"], **payload}
         _record(self.conn, self.now_iso, kind, course["id"], ref_id, payload)
         self.events += 1
+
+    def steps(self) -> tuple:
+        """(resource, what the student calls it, its reader) for what is read course by course."""
+        return (("assignments", "tareas", self.assignments),
+                ("announcements", "anuncios", self.announcements),
+                ("files", "archivos", self.files),
+                ("staff", "profesores", lambda c, q: extras.staff(self, c, q)),
+                ("discussions", "foros", lambda c, q: extras.discussions(self, c, q)))
+
+    def account(self, courses: list[dict]) -> None:
+        """The reads that span every course."""
+        extras.read_all(self, courses)
 
     # -- courses ----------------------------------------------------------------------
 
@@ -206,58 +218,62 @@ class _Syncer:
                 "stats": _stats(a.get("score_statistics")),
             }
             seen.append(row["id"])
-            prev = self.conn.execute("SELECT * FROM assignments WHERE id = ?", (row["id"],)).fetchone()
+            prev = self.conn.execute("SELECT feedback FROM assignments WHERE id = ?", (row["id"],)).fetchone()
             # "{}": read, nothing from the professor; NULL: never read (a row from before this column).
             row["feedback"] = feedback.get(row["id"], "{}") if feedback is not None else prev and prev["feedback"]
-            new_comments = _new_comments(prev, row["feedback"])
-            info = {"tarea": row["name"], "url": row["html_url"], "due_at": row["due_at"],
-                    "puntos": row["points_possible"]}
-            quiz = self._quiz(course, a, row)
-            if quiz:
-                info["quiz"] = quiz
-            if prev is None or not prev["active"]:
-                if prev is None:
-                    self.emit(quiet, "new_assignment", course, row["id"], info)
-            else:
-                if prev["due_at"] != row["due_at"]:
-                    self.emit(quiet, "due_changed", course, row["id"], {**info, "due_at_anterior": prev["due_at"]})
-                had_grade = prev["score"] is not None or prev["grade"] is not None
-                has_grade = row["score"] is not None or row["grade"] is not None
-                grade_info = {**info, "nota": row["score"], "calificacion": row["grade"],
-                              **({"curso_stats": json.loads(row["stats"])} if row["stats"] else {})}
-                if has_grade and not had_grade and not row["excused"]:
-                    self.emit(quiet, "grade_posted", course, row["id"],
-                              {**grade_info, "feedback": json.loads(row["feedback"] or "{}") or None,
-                               "points_deducted": row["points_deducted"]})
-                elif has_grade and had_grade and (prev["score"], prev["grade"]) != (row["score"], row["grade"]):
-                    self.emit(quiet, "grade_changed", course, row["id"],
-                              {**grade_info, "nota_anterior": prev["score"], "calificacion_anterior": prev["grade"],
-                               "feedback": {"comments": new_comments} if new_comments else None})
-                elif new_comments:
-                    self.emit(quiet, "comment_posted", course, row["id"], {**info, "feedback": {"comments": new_comments}})
-            self.conn.execute(
-                """INSERT INTO assignments(id, course_id, name, due_at, lock_at, html_url, points_possible, submission_types,
-                     allowed_extensions, asks_scan, description, material, rubric, sub_state, submitted_at, score, grade,
-                     graded_at, excused, missing, late, group_id, feedback, points_deducted, peer_reviews, stats, active, first_seen)
-                   VALUES (:id, :course_id, :name, :due_at, :lock_at, :html_url, :points_possible, :submission_types,
-                     :allowed_extensions, :asks_scan, :description, :material, :rubric, :sub_state, :submitted_at, :score,
-                     :grade, :graded_at, :excused, :missing, :late, :group_id, :feedback, :points_deducted, :peer_reviews, :stats, 1,
-                     :now)
-                   ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id, name=excluded.name, due_at=excluded.due_at,
-                     lock_at=excluded.lock_at, html_url=excluded.html_url, points_possible=excluded.points_possible,
-                     submission_types=excluded.submission_types, allowed_extensions=excluded.allowed_extensions,
-                     asks_scan=excluded.asks_scan, description=excluded.description, material=excluded.material,
-                     rubric=excluded.rubric, sub_state=excluded.sub_state,
-                     submitted_at=excluded.submitted_at, score=excluded.score, grade=excluded.grade,
-                     graded_at=excluded.graded_at, excused=excluded.excused, missing=excluded.missing,
-                     late=excluded.late, group_id=excluded.group_id, feedback=excluded.feedback,
-                     points_deducted=excluded.points_deducted, peer_reviews=excluded.peer_reviews, stats=excluded.stats,
-                     active=1""",
-                {**row, "now": self.now_iso},
-            )
+            self.store_assignment(course, row, quiet, self._quiz(course, a, row))
         self._deactivate("assignments", course["id"], seen)
         self._groups(course, {a.get("assignment_group_id") for a in raw} - {None})
         self.read.setdefault(course["id"], set()).add("assignments")
+
+    def store_assignment(self, course: dict, row: dict, quiet: bool, quiz: dict | None = None) -> None:
+        """Save one assignment as the aula has it now, and record what changed since the saved copy."""
+        prev = self.conn.execute("SELECT * FROM assignments WHERE id = ?", (row["id"],)).fetchone()
+        new_comments = _new_comments(prev, row["feedback"])
+        info = {"tarea": row["name"], "url": row["html_url"], "due_at": row["due_at"],
+                "puntos": row["points_possible"]}
+        if quiz:
+            info["quiz"] = quiz
+        if prev is None or not prev["active"]:
+            if prev is None:
+                self.emit(quiet, "new_assignment", course, row["id"], info)
+        else:
+            if prev["due_at"] != row["due_at"]:
+                self.emit(quiet, "due_changed", course, row["id"], {**info, "due_at_anterior": prev["due_at"]})
+            had_grade = prev["score"] is not None or prev["grade"] is not None
+            has_grade = row["score"] is not None or row["grade"] is not None
+            grade_info = {**info, "nota": row["score"], "calificacion": row["grade"],
+                          **({"curso_stats": json.loads(row["stats"])} if row["stats"] else {})}
+            if has_grade and not had_grade and not row["excused"]:
+                self.emit(quiet, "grade_posted", course, row["id"],
+                          {**grade_info, "feedback": json.loads(row["feedback"] or "{}") or None,
+                           "points_deducted": row["points_deducted"]})
+            elif has_grade and had_grade and (prev["score"], prev["grade"]) != (row["score"], row["grade"]):
+                self.emit(quiet, "grade_changed", course, row["id"],
+                          {**grade_info, "nota_anterior": prev["score"], "calificacion_anterior": prev["grade"],
+                           "feedback": {"comments": new_comments} if new_comments else None})
+            elif new_comments:
+                self.emit(quiet, "comment_posted", course, row["id"], {**info, "feedback": {"comments": new_comments}})
+        self.conn.execute(
+            """INSERT INTO assignments(id, course_id, name, due_at, lock_at, html_url, points_possible, submission_types,
+                 allowed_extensions, asks_scan, description, material, rubric, sub_state, submitted_at, score, grade,
+                 graded_at, excused, missing, late, group_id, feedback, points_deducted, peer_reviews, stats, active, first_seen)
+               VALUES (:id, :course_id, :name, :due_at, :lock_at, :html_url, :points_possible, :submission_types,
+                 :allowed_extensions, :asks_scan, :description, :material, :rubric, :sub_state, :submitted_at, :score,
+                 :grade, :graded_at, :excused, :missing, :late, :group_id, :feedback, :points_deducted, :peer_reviews, :stats, 1,
+                 :now)
+               ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id, name=excluded.name, due_at=excluded.due_at,
+                 lock_at=excluded.lock_at, html_url=excluded.html_url, points_possible=excluded.points_possible,
+                 submission_types=excluded.submission_types, allowed_extensions=excluded.allowed_extensions,
+                 asks_scan=excluded.asks_scan, description=excluded.description, material=excluded.material,
+                 rubric=excluded.rubric, sub_state=excluded.sub_state,
+                 submitted_at=excluded.submitted_at, score=excluded.score, grade=excluded.grade,
+                 graded_at=excluded.graded_at, excused=excluded.excused, missing=excluded.missing,
+                 late=excluded.late, group_id=excluded.group_id, feedback=excluded.feedback,
+                 points_deducted=excluded.points_deducted, peer_reviews=excluded.peer_reviews, stats=excluded.stats,
+                 active=1""",
+            {**row, "now": self.now_iso},
+        )
 
     def _feedback(self, course: dict, raw: list[dict]) -> dict[int, str] | None:
         """What the professor wrote on each of the student's submissions (comments, the graded rubric), as JSON by
@@ -344,32 +360,33 @@ class _Syncer:
             attached = [a["id"] for a in t.get("attachments") or [] if a.get("id")]
             material = json.dumps({"files": [fid for _, fid, _ in found.files] + attached,
                                    "links": [url for url, _ in found.links]}, ensure_ascii=False)
-            if self.conn.execute("SELECT 1 FROM announcements WHERE id = ?", (t["id"],)).fetchone():
-                # One stored before announcements kept their links, or edited since, gets them now.
-                self.conn.execute("UPDATE announcements SET material = ? WHERE id = ? AND material IS NOT ?",
-                                  (material, t["id"], material))
-                continue
-            author = (t.get("author") or {}).get("display_name") or t.get("user_name")
-            row = {
+            self.store_announcement(course, {
                 "id": t["id"],
                 "course_id": course["id"],
                 "title": t.get("title") or "(sin título)",
                 "message_text": html_to_text(t.get("message")),
-                "author": author,
+                "author": (t.get("author") or {}).get("display_name") or t.get("user_name"),
                 "posted_at": timefmt.normalize(t.get("posted_at")),
                 "html_url": t.get("html_url") or f"{self.cfg.canvas_url}/courses/{course['id']}/discussion_topics/{t['id']}",
                 "material": material,
-            }
-            self.conn.execute(
-                """INSERT INTO announcements(id, course_id, title, message_text, author, posted_at, html_url, first_seen,
-                     material)
-                   VALUES (:id, :course_id, :title, :message_text, :author, :posted_at, :html_url, :now, :material)""",
-                {**row, "now": self.now_iso},
-            )
-            self.emit(quiet, "new_announcement", course, row["id"], {
-                "titulo": row["title"], "autor": author, "texto": row["message_text"][:600], "url": row["html_url"],
-            })
+            }, quiet)
         self.read.setdefault(course["id"], set()).add("announcements")
+
+    def store_announcement(self, course: dict, row: dict, quiet: bool) -> None:
+        if self.conn.execute("SELECT 1 FROM announcements WHERE id = ?", (row["id"],)).fetchone():
+            # One stored before announcements kept their links, or edited since, gets them now.
+            self.conn.execute("UPDATE announcements SET material = ? WHERE id = ? AND material IS NOT ?",
+                              (row["material"], row["id"], row["material"]))
+            return
+        self.conn.execute(
+            """INSERT INTO announcements(id, course_id, title, message_text, author, posted_at, html_url, first_seen,
+                 material)
+               VALUES (:id, :course_id, :title, :message_text, :author, :posted_at, :html_url, :now, :material)""",
+            {**row, "now": self.now_iso},
+        )
+        self.emit(quiet, "new_announcement", course, row["id"], {
+            "titulo": row["title"], "autor": row["author"], "texto": row["message_text"][:600], "url": row["html_url"],
+        })
 
     # -- the material catalog ----------------------------------------------------------------
 
@@ -612,10 +629,10 @@ class _Syncer:
                 "size": f.get("size"),
                 "updated_at": timefmt.normalize(f.get("updated_at") or f.get("modified_at")),
                 "created_at": timefmt.normalize(f.get("created_at")),
-                "html_url": f"{self.cfg.canvas_url}/courses/{cid}/files/{fid}",
+                "html_url": entry.get("html_url") or f"{self.cfg.canvas_url}/courses/{cid}/files/{fid}",
                 "module": entry.get("module"),
                 "section": entry.get("section"),
-                "folder": folders.get(f.get("folder_id")),
+                "folder": entry.get("folder") or folders.get(f.get("folder_id")),
                 "source": entry.get("source") or "Archivos",
                 "download_url": entry.get("download_url"),
             }
@@ -724,13 +741,21 @@ def _new_comments(prev, feedback: str | None) -> list[dict]:
     return [c for c in json.loads(feedback).get("comments", []) if c["id"] not in before]
 
 
-def sync(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConfig, now: datetime, *,
+def _syncer(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, budget: int | None) -> _Syncer:
+    if cfg.lms == MOODLE:
+        from poli.moodle_sync import MoodleSyncer  # it builds on _Syncer, so it cannot be imported at the top
+        return MoodleSyncer(conn, client, cfg, now, budget)
+    return _Syncer(conn, client, cfg, now, budget)
+
+
+def sync(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, *,
          budget: int | None = None) -> SyncReport:
-    """Read everything once and record changes. Caller holds `store.sync_lock`. `budget`: how many
-    reads the catalog may spend following links (None: as many as it needs)."""
+    """Read everything once and record changes, whichever LMS the aula runs: `client` is a CanvasClient or a
+    MoodleClient, and the syncer that matches it fills the same store. Caller holds `store.sync_lock`. `budget`:
+    how many reads the catalog may spend following links (None: as many as it needs)."""
     first = get_meta(conn, "initialized") is None
     report = SyncReport(first_sync=first)
-    s = _Syncer(conn, client, cfg, now, budget)
+    s = _syncer(conn, client, cfg, now, budget)
     courses = s.courses()
     report.courses = len(courses)
     ids = [c["id"] for c in courses]
@@ -741,11 +766,7 @@ def sync(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConfig, now: d
         known = s.upsert_course(course)
         if not first and not known:
             s.emit(False, "new_course", course, course["id"], {"codigo": course["course_code"], "url": course["html_url"]})
-        for resource, label, step in (("assignments", "tareas", s.assignments),
-                                      ("announcements", "anuncios", s.announcements),
-                                      ("files", "archivos", s.files),
-                                      ("staff", "profesores", lambda c, q: extras.staff(s, c, q)),
-                                      ("discussions", "foros", lambda c, q: extras.discussions(s, c, q))):
+        for resource, label, step in s.steps():
             baseline = _resource_key("seeded", course["id"], resource)
             failing = _resource_key("failing", course["id"], resource)
             reported = _resource_key("reported", course["id"], resource)
@@ -769,7 +790,7 @@ def sync(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConfig, now: d
                     set_meta(conn, baseline, s.now_iso)
             delete_meta(conn, failing, reported)
         conn.commit()
-    extras.read_all(s, courses)
+    s.account(courses)
     set_meta(conn, "initialized", "1")
     set_meta(conn, "last_sync", s.now_iso)
     conn.commit()

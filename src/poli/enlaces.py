@@ -52,7 +52,7 @@ LOGIN_HOSTS = {"accounts.google.com": "google", "login.microsoftonline.com": "sh
                "login.microsoft.com": "sharepoint", "login.live.com": "sharepoint", "login.windows.net": "sharepoint"}
 LOGIN_PATH = re.compile(r"(?i)/(?:servicelogin|signin|login|_forms/default\.aspx|_layouts/15/authenticate\.aspx)")
 LOGIN = {"google": "Google pide iniciar sesión (no está compartido con «cualquier persona con el enlace»)",
-         "sharepoint": "pide tu cuenta de ESPOL (Microsoft no lo abre sin iniciar sesión)",
+         "sharepoint": "pide tu cuenta de la universidad (Microsoft no lo abre sin iniciar sesión)",
          "dropbox": "Dropbox pide iniciar sesión", "web": "la página pide iniciar sesión o no deja entrar a un bot"}
 
 

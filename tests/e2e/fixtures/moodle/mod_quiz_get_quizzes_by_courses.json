@@ -1,0 +1,31 @@
+{
+ "quizzes": [
+  {
+   "id": 31,
+   "coursemodule": 310,
+   "course": 12,
+   "name": "Lección 1: Cinemática",
+   "intro": "<p>Diez preguntas sobre movimiento rectilíneo.</p>",
+   "timeopen": 1790508600,
+   "timeclose": 1790767800,
+   "timelimit": 1800,
+   "attempts": 1,
+   "grade": 10,
+   "sumgrades": 10
+  },
+  {
+   "id": 32,
+   "coursemodule": 311,
+   "course": 11,
+   "name": "Control de lectura 1",
+   "intro": "",
+   "timeopen": 0,
+   "timeclose": 1790163000,
+   "timelimit": 0,
+   "attempts": 0,
+   "grade": 10,
+   "sumgrades": 10
+  }
+ ],
+ "warnings": []
+}

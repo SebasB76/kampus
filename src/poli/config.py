@@ -1,7 +1,8 @@
 """Settings, the token file and the clock.
 
 Everything lives in the user's folders, so `uvx poli` works from anywhere:
-  POLI_HOME  config folder: config.toml (optional) and token.env (default ~/.config/poli)
+  POLI_HOME  config folder: config.toml (optional), university.toml (what `poli login` chose: the university, its
+             address and whether it runs Canvas or Moodle) and token.env (default ~/.config/poli)
   POLI_DATA  data folder: the SQLite copy and downloaded material, over [storage] data_dir
                    (default ~/.local/share/poli)
   POLI_NOW   ISO-8601 timestamp with offset that replaces the current time (tests)
@@ -9,17 +10,26 @@ Everything lives in the user's folders, so `uvx poli` works from anywhere:
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
+
+from poli import universities
 
 
 def _xdg(var: str, fallback: str) -> Path:
     return Path(os.environ.get(var) or Path.home() / fallback)
+
+
+CANVAS, MOODLE = "canvas", "moodle"
+LMS_LABEL = {CANVAS: "Canvas", MOODLE: "Moodle"}
+TOKEN_KEY = {CANVAS: "CANVAS_TOKEN", MOODLE: "MOODLE_TOKEN"}  # apart, so a token never goes to the other aula
 
 
 class ConfigError(Exception):
@@ -28,7 +38,10 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class CoreConfig:
-    canvas_url: str
+    canvas_url: str  # the aula's address, whichever LMS it runs
+    lms: str
+    university: str
+    token_lifetime: timedelta | None  # set when this Canvas kills tokens early: poli then keeps a renewal chain
     cache_minutes: int
     tz: ZoneInfo
     material_extensions: tuple[str, ...]
@@ -40,8 +53,16 @@ class CoreConfig:
     raw: dict = field(repr=False)
 
     @property
+    def url(self) -> str:
+        return self.canvas_url
+
+    @property
+    def lms_label(self) -> str:
+        return LMS_LABEL[self.lms]
+
+    @property
     def db_path(self) -> Path:
-        return self.data_dir / "espol.db"
+        return self.data_dir / "poli.db"
 
     @property
     def materials_dir(self) -> Path:
@@ -58,6 +79,29 @@ def config_path() -> Path:
 
 def secrets_path() -> Path:
     return home() / "token.env"
+
+
+def university_path() -> Path:
+    return home() / "university.toml"
+
+
+def save_university(url: str, name: str, timezone_name: str | None, lms: str = CANVAS) -> None:
+    """What `poli login` chose. Its own file, so the student's config.toml is never rewritten."""
+    lines = [f"url = {json.dumps(url)}", f"name = {json.dumps(name, ensure_ascii=False)}"]
+    if lms != CANVAS:
+        lines.append(f"lms = {json.dumps(lms)}")
+    if timezone_name:
+        lines.append(f"timezone = {json.dumps(timezone_name)}")
+    path = university_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def saved_university() -> dict:
+    try:
+        return tomllib.loads(university_path().read_text(encoding="utf-8"))
+    except (FileNotFoundError, tomllib.TOMLDecodeError):
+        return {}
 
 
 def section(raw: dict, name: str) -> dict:
@@ -79,17 +123,34 @@ def load_config(path: Path | None = None) -> CoreConfig:
     material = section(raw, "material")
     storage = section(raw, "storage")
 
-    try:
-        tz = ZoneInfo(str(general.get("timezone", "America/Guayaquil")))
-    except Exception as exc:
-        raise ConfigError(f"timezone inválida: {general.get('timezone')!r}") from exc
-
-    canvas_url = str(canvas.get("url", "https://aulavirtual.espol.edu.ec")).rstrip("/")
+    chosen = saved_university()
+    if canvas.get("url") and str(canvas["url"]).rstrip("/") != chosen.get("url"):
+        chosen = {}  # config.toml points at another Canvas: the name and time zone login saved are not its own
+    canvas_url = str(canvas.get("url") or chosen.get("url") or "").rstrip("/")
+    if not canvas_url:
+        raise ConfigError("Todavía no elegiste tu universidad: corre `poli login`.")
     if not canvas_url.startswith(("https://", "http://")):
         raise ConfigError("canvas.url debe empezar con https://")
+    pack = universities.by_url(canvas_url)
+    lms = str(chosen.get("lms") or (pack and pack.lms) or CANVAS)
+    if lms not in LMS_LABEL:
+        raise ConfigError(f"No conozco el aula «{lms}»: poli lee Canvas y Moodle.")
+
+    tz_name = str(general.get("timezone") or chosen.get("timezone") or (pack and pack.timezone) or "UTC")
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception as exc:
+        raise ConfigError(f"timezone inválida: {tz_name!r}") from exc
+
+    lifetime = canvas.get("token_lifetime_minutes", pack.token_lifetime_minutes if pack else None)
+    if lms != CANVAS:
+        lifetime = None
 
     return CoreConfig(
         canvas_url=canvas_url,
+        lms=lms,
+        university=str(canvas.get("name") or chosen.get("name") or (pack and pack.name) or urlsplit(canvas_url).netloc),
+        token_lifetime=timedelta(minutes=int(lifetime)) if lifetime else None,
         cache_minutes=max(0, int(canvas.get("cache_minutes", 10))),
         tz=tz,
         material_extensions=tuple(str(e).lower().lstrip(".") for e in material.get("extensions", ["pdf", "pptx", "docx", "doc", "xlsx"])),
@@ -174,11 +235,25 @@ def update_secret_values(values: dict[str, str], *, remove: tuple[str, ...] = ()
     return True
 
 
-def canvas_token(path: Path | None = None) -> str:
-    token = load_secret_values(path).get("CANVAS_TOKEN", "")
+def aula_token(lms: str, path: Path | None = None) -> str:
+    token = load_secret_values(path).get(TOKEN_KEY[lms], "")
     if not token:
         raise ConfigError("Todavía no tienes un token guardado: corre `poli login`.")
     return token
+
+
+def canvas_token(path: Path | None = None) -> str:
+    return aula_token(CANVAS, path)
+
+
+def local_timezone() -> str | None:
+    """The computer's own time zone by name, where the system tells it: TZ, or what /etc/localtime points to."""
+    name = (os.environ.get("TZ") or "").lstrip(":") or os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
+    try:
+        ZoneInfo(name)
+    except Exception:
+        return None
+    return name
 
 
 def now_utc() -> datetime:

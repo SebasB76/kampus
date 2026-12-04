@@ -72,7 +72,7 @@ class Refs:
 
 def refs(body: str | None, canvas_url: str) -> Refs:
     """The files, pages and outside links an aula HTML body points to. Only anchors count (and embedded
-    videos): an <img> is the page's own decoration, like the ESPOL template banners."""
+    videos): an <img> is the page's own decoration, like a university template's banners."""
     if not body:
         return Refs()
     canvas = urlsplit(canvas_url)
@@ -107,7 +107,7 @@ PUBLIC = "publico"      # may open without the student's login: a bot tries it a
 LINK_ONLY = "solo_enlace"  # not a document (a video, a form, a folder) or only opens in a browser: only listed
 
 KIND_LABEL = {
-    "dropbox": "archivo de Dropbox", "dropbox_carpeta": "carpeta de Dropbox", "sharepoint": "SharePoint de ESPOL",
+    "dropbox": "archivo de Dropbox", "dropbox_carpeta": "carpeta de Dropbox", "sharepoint": "SharePoint de tu universidad",
     "sharepoint_carpeta": "carpeta de SharePoint", "onedrive": "OneDrive", "stream": "video de Microsoft Stream",
     "video": "video", "zoom": "grabación de Zoom", "google_doc": "Google Docs", "google_slides": "Google Slides",
     "google_sheet": "Google Sheets", "google_drawing": "dibujo de Google", "google_drive": "archivo de Google Drive",
@@ -115,11 +115,11 @@ KIND_LABEL = {
     "microsoft": "Microsoft Teams / Forms", "web": "página web",
 }
 WHY_LINK_ONLY = {
-    "stream": "es un video que pide tu cuenta de ESPOL", "video": "es un video (todavía no los proceso)",
+    "stream": "es un video que pide tu cuenta de la universidad", "video": "es un video (todavía no los proceso)",
     "zoom": "es una grabación (todavía no las proceso)", "dropbox_carpeta": "es una carpeta, no un archivo",
     "sharepoint_carpeta": "es una carpeta, no un archivo", "google_carpeta": "es una carpeta, no un archivo",
     "google_form": "es un formulario, no un documento", "google": "no es un documento que pueda bajar",
-    "onedrive": "OneDrive personal solo se abre en el navegador", "microsoft": "pide tu cuenta de ESPOL",
+    "onedrive": "OneDrive personal solo se abre en el navegador", "microsoft": "pide tu cuenta de la universidad",
 }
 
 # A Google editor file and how it exports as PDF («/d/e/…» is one published to the web: a plain page).

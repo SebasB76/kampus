@@ -1,6 +1,6 @@
 """Which course file is the syllabus, and which books it names as the main one.
 
-ESPOL's syllabi come in three official layouts and each sets the main book apart:
+The layouts known so far are ESPOL's three official ones, and each sets the main book apart:
   - «CONTENIDO DE ASIGNATURA» (IG1002-4, uploaded by the professor): «I. BIBLIOGRAFÍA» with a
     BÁSICA and a COMPLEMENTARIA column, side by side;
   - «Sílabo del Curso» (EUR-ACE): «8. Lectura obligatoria» then «9. Lectura adicional»;

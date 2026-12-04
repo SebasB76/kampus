@@ -1,0 +1,38 @@
+[
+ {
+  "id": 11,
+  "shortname": "MAT101",
+  "fullname": "Cálculo de una variable",
+  "visible": 1,
+  "hidden": false,
+  "startdate": 1788003000,
+  "enddate": 1798371000
+ },
+ {
+  "id": 12,
+  "shortname": "FIS101",
+  "fullname": "Física I: Mecánica &amp; Ondas",
+  "visible": 1,
+  "hidden": false,
+  "startdate": 1788003000,
+  "enddate": 0
+ },
+ {
+  "id": 13,
+  "shortname": "IVU100",
+  "fullname": "Introducción a la vida universitaria",
+  "visible": 1,
+  "hidden": false,
+  "startdate": 1773315000,
+  "enddate": 1789731000
+ },
+ {
+  "id": 14,
+  "shortname": "ESC100",
+  "fullname": "Taller de escritura",
+  "visible": 1,
+  "hidden": true,
+  "startdate": 1788003000,
+  "enddate": 0
+ }
+]

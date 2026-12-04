@@ -1,0 +1,119 @@
+{
+ "usergrades": [
+  {
+   "courseid": 11,
+   "userid": 7,
+   "gradeitems": [
+    {
+     "id": 901,
+     "itemname": "Taller 2: Derivadas",
+     "itemtype": "mod",
+     "itemmodule": "assign",
+     "iteminstance": 21,
+     "itemnumber": 0,
+     "cmid": 301,
+     "graderaw": null,
+     "gradedategraded": null,
+     "gradeformatted": "-",
+     "grademin": 0,
+     "grademax": 10,
+     "feedback": "",
+     "feedbackformat": 1
+    },
+    {
+     "id": 902,
+     "itemname": "Deber 1: Límites",
+     "itemtype": "mod",
+     "itemmodule": "assign",
+     "iteminstance": 22,
+     "itemnumber": 0,
+     "cmid": 302,
+     "graderaw": 8.5,
+     "gradedategraded": 1789990200,
+     "gradeformatted": "8,50",
+     "grademin": 0,
+     "grademax": 10,
+     "feedback": "<p>Buen trabajo; revisa el ejercicio 4.</p>",
+     "feedbackformat": 1
+    },
+    {
+     "id": 903,
+     "itemname": "Control de lectura 1",
+     "itemtype": "mod",
+     "itemmodule": "quiz",
+     "iteminstance": 32,
+     "itemnumber": 0,
+     "cmid": 311,
+     "graderaw": 9,
+     "gradedategraded": 1790163000,
+     "gradeformatted": "9,00",
+     "grademin": 0,
+     "grademax": 10,
+     "feedback": "",
+     "feedbackformat": 1
+    },
+    {
+     "id": 904,
+     "itemname": "Examen parcial",
+     "itemtype": "manual",
+     "itemmodule": null,
+     "iteminstance": null,
+     "itemnumber": 0,
+     "graderaw": 15,
+     "gradedategraded": 1790422200,
+     "gradeformatted": "15,00",
+     "grademin": 0,
+     "grademax": 20,
+     "feedback": "",
+     "feedbackformat": 1
+    },
+    {
+     "id": 905,
+     "itemname": "Participación",
+     "itemtype": "manual",
+     "itemmodule": null,
+     "iteminstance": null,
+     "itemnumber": 0,
+     "graderaw": 2,
+     "gradedategraded": 1790422200,
+     "gradeformatted": "Satisfactorio",
+     "grademin": 0,
+     "grademax": 3,
+     "feedback": "",
+     "feedbackformat": 1
+    },
+    {
+     "id": 906,
+     "itemname": "Exposición final",
+     "itemtype": "manual",
+     "itemmodule": null,
+     "iteminstance": null,
+     "itemnumber": 0,
+     "graderaw": null,
+     "gradedategraded": null,
+     "gradeformatted": "-",
+     "grademin": 0,
+     "grademax": 20,
+     "feedback": "",
+     "feedbackformat": 1
+    },
+    {
+     "id": 900,
+     "itemname": "",
+     "itemtype": "course",
+     "itemmodule": null,
+     "iteminstance": null,
+     "itemnumber": null,
+     "graderaw": 78.5,
+     "gradedategraded": 1790422200,
+     "gradeformatted": "78,50",
+     "grademin": 0,
+     "grademax": 100,
+     "feedback": "",
+     "feedbackformat": 1
+    }
+   ]
+  }
+ ],
+ "warnings": []
+}

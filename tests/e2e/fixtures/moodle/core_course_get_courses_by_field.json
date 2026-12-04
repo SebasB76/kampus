@@ -1,0 +1,18 @@
+{
+ "courses": [
+  {
+   "id": 11,
+   "contacts": [
+    {
+     "id": 9,
+     "fullname": "Docente Uno"
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "contacts": []
+  }
+ ],
+ "warnings": []
+}

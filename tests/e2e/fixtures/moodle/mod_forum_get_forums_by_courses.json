@@ -1,0 +1,35 @@
+[
+ {
+  "id": 41,
+  "course": 11,
+  "type": "news",
+  "name": "Avisos",
+  "cmid": 320,
+  "duedate": 0,
+  "cutoffdate": 0,
+  "grade_forum": 0,
+  "assessed": 0
+ },
+ {
+  "id": 42,
+  "course": 11,
+  "type": "general",
+  "name": "Foro de dudas",
+  "cmid": 321,
+  "duedate": 0,
+  "cutoffdate": 0,
+  "grade_forum": 0,
+  "assessed": 0
+ },
+ {
+  "id": 43,
+  "course": 12,
+  "type": "news",
+  "name": "Avisos",
+  "cmid": 330,
+  "duedate": 0,
+  "cutoffdate": 0,
+  "grade_forum": 0,
+  "assessed": 0
+ }
+]

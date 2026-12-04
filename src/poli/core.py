@@ -1,7 +1,9 @@
-"""Reusable, read-only core for the ESPOL aula virtual (Canvas LMS).
+"""Reusable, read-only core for a university's aula virtual: its Canvas, or its Moodle.
 
-It holds the GET-only Canvas client, the local SQLite store and its sync, material
-download/indexing, and read-side queries; the CLI and the MCP server both build on it.
+It holds the read-only client of each LMS (GET-only for Canvas, read functions only for Moodle), the local
+SQLite store and its sync, material download/indexing, and read-side queries; the CLI and the MCP server both
+build on it. Which LMS it is comes with the university (`cfg.lms`): everything past the client and the sync is
+the same code.
 
 Gentle with Canvas: background work spaces its requests, downloads at most
 `max_mb_per_sync` of material a run (only syllabi download on their own), and follows at most
@@ -25,7 +27,8 @@ from poli import store as _store
 from poli import sync as _sync
 from poli import timefmt
 from poli.canvas import CanvasClient, InvalidTokenError, ThrottledError
-from poli.config import CoreConfig, canvas_token, load_config, now_utc
+from poli.config import MOODLE, CoreConfig, aula_token, load_config, now_utc
+from poli.moodle import MoodleClient
 
 REFUSED_KEY = "canvas_token_refused"  # fingerprint of the token Canvas answered 401
 PAUSED_KEY = "canvas_paused_until"    # after Canvas kept throttling, no reads before this
@@ -43,7 +46,7 @@ class Aula:
     background: bool = False  # paced, and a material budget per run
     explicit: bool = False    # the student asked for this read: try even a refused token or during a pause
     _conn: sqlite3.Connection | None = None
-    _client: CanvasClient | None = None
+    _client: CanvasClient | MoodleClient | None = None
     _client_token: str | None = None
 
     @property
@@ -53,14 +56,15 @@ class Aula:
         return self._conn
 
     @property
-    def client(self) -> CanvasClient:
-        token = canvas_token()
+    def client(self) -> CanvasClient | MoodleClient:
+        token = aula_token(self.cfg.lms)
         if self._client is None or token != self._client_token:  # the renewal may swap the token meanwhile
             # Commit before every read: a sync holding the write lock while it waits on the aula made a button
             # press that writes give up after SQLite's 30 s busy timeout («database is locked»).
-            self._client = CanvasClient(self.cfg.canvas_url, token,
-                                        interval=self.cfg.request_interval if self.background else 0.0,
-                                        before_request=self.conn.commit)
+            make = MoodleClient if self.cfg.lms == MOODLE else CanvasClient
+            self._client = make(self.cfg.canvas_url, token,
+                                interval=self.cfg.request_interval if self.background else 0.0,
+                                before_request=self.conn.commit)
             self._client_token = token
         return self._client
 
@@ -70,14 +74,14 @@ class Aula:
     def refused_token(self) -> str | None:
         """The fingerprint of the current token if Canvas refused it (401)."""
         refused = _store.get_meta(self.conn, REFUSED_KEY)
-        return refused if refused == token_fingerprint(canvas_token()) else None
+        return refused if refused == token_fingerprint(aula_token(self.cfg.lms)) else None
 
     @contextmanager
-    def _reading(self) -> Iterator[CanvasClient]:
+    def _reading(self) -> Iterator[CanvasClient | MoodleClient]:
         if not self.explicit:
             if self.refused_token():
-                raise InvalidTokenError("El token de Canvas no es válido o expiró (401); no lo vuelvo a usar hasta "
-                                        "que corras `poli login` con uno nuevo.", 401)
+                raise InvalidTokenError(f"El token de {self.cfg.lms_label} no es válido o expiró (401); no lo vuelvo "
+                                        "a usar hasta que corras `poli login` con uno nuevo.", 401)
             paused = timefmt.parse(_store.get_meta(self.conn, PAUSED_KEY))
             if paused and self.now() < paused:
                 raise ThrottledError(f"el aula virtual pidió bajar el ritmo; la vuelvo a leer desde las "
