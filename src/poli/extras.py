@@ -98,7 +98,7 @@ def discussions(s, course: dict, quiet: bool) -> None:
         }
         seen.append(row["id"])
         changed = prev is None or prev["last_reply_at"] != row["last_reply_at"]
-        if changed and (not quiet or _recent(s, row)):
+        if changed and (not quiet or recent(s, row)):
             view = _view(s, cid, t["id"])
             if view is not None:
                 mine, replies = _my_thread(view, self_id(s))
@@ -110,25 +110,29 @@ def discussions(s, course: dict, quiet: bool) -> None:
                     s.emit(quiet, "discussion_reply", course, row["id"],
                            {"titulo": row["title"], "url": row["html_url"],
                             "respuestas": [{"autor": r["author"], "texto": r["text"]} for r in new]})
-        s.conn.execute(
-            """INSERT INTO discussions(id, course_id, title, message_text, author, posted_at, last_reply_at, due_at,
-                 lock_at, assignment_id, require_initial_post, participated, replies, html_url, active, first_seen)
-               VALUES (:id, :course_id, :title, :message_text, :author, :posted_at, :last_reply_at, :due_at, :lock_at,
-                 :assignment_id, :require_initial_post, :participated, :replies, :html_url, 1, :now)
-               ON CONFLICT(id) DO UPDATE SET title=excluded.title, message_text=excluded.message_text,
-                 author=excluded.author, posted_at=excluded.posted_at, last_reply_at=excluded.last_reply_at,
-                 due_at=excluded.due_at, lock_at=excluded.lock_at, assignment_id=excluded.assignment_id,
-                 require_initial_post=excluded.require_initial_post, participated=excluded.participated,
-                 replies=excluded.replies, html_url=excluded.html_url, active=1""",
-            {**row, "now": s.now_iso})
-        if prev is None:
-            s.emit(quiet, "new_discussion", course, row["id"],
-                   {"titulo": row["title"], "autor": row["author"], "texto": (row["message_text"] or "")[:600],
-                    "due_at": row["due_at"], "calificado": row["assignment_id"] is not None, "url": row["html_url"]})
+        store_discussion(s, course, row, quiet, new=prev is None)
     s._deactivate("discussions", cid, seen)
 
 
-def _recent(s, row: dict) -> bool:
+def store_discussion(s, course: dict, row: dict, quiet: bool, *, new: bool) -> None:
+    s.conn.execute(
+        """INSERT INTO discussions(id, course_id, title, message_text, author, posted_at, last_reply_at, due_at,
+             lock_at, assignment_id, require_initial_post, participated, replies, html_url, active, first_seen)
+           VALUES (:id, :course_id, :title, :message_text, :author, :posted_at, :last_reply_at, :due_at, :lock_at,
+             :assignment_id, :require_initial_post, :participated, :replies, :html_url, 1, :now)
+           ON CONFLICT(id) DO UPDATE SET title=excluded.title, message_text=excluded.message_text,
+             author=excluded.author, posted_at=excluded.posted_at, last_reply_at=excluded.last_reply_at,
+             due_at=excluded.due_at, lock_at=excluded.lock_at, assignment_id=excluded.assignment_id,
+             require_initial_post=excluded.require_initial_post, participated=excluded.participated,
+             replies=excluded.replies, html_url=excluded.html_url, active=1""",
+        {**row, "now": s.now_iso})
+    if new:
+        s.emit(quiet, "new_discussion", course, row["id"],
+               {"titulo": row["title"], "autor": row["author"], "texto": (row["message_text"] or "")[:600],
+                "due_at": row["due_at"], "calificado": row["assignment_id"] is not None, "url": row["html_url"]})
+
+
+def recent(s, row: dict) -> bool:
     """On a first read, only topics still alive are opened: one read each."""
     if row["lock_at"] and row["lock_at"] < s.now_iso:
         return False
@@ -173,9 +177,11 @@ def _my_thread(view: dict, me: int) -> tuple[list[int], list[dict]]:
 # -- the student's whole account ------------------------------------------------------------
 
 
-def read_all(s, courses: list[dict]) -> None:
-    """The reads that span every course. A first read of each stores what is there without an alert."""
-    for name, step in (("calendar", calendar), ("inbox", inbox), ("groups", groups), ("peer_reviews", peer_reviews)):
+def read_all(s, courses: list[dict], steps: tuple | None = None) -> None:
+    """The reads that span every course (`steps`: Canvas's, unless another LMS gives its own). A first read of each
+    stores what is there without an alert."""
+    for name, step in steps or (("calendar", calendar), ("inbox", inbox), ("groups", groups),
+                                ("peer_reviews", peer_reviews)):
         key = f"seeded:account:{name}"
         seeded = get_meta(s.conn, key) is not None
         try:
@@ -218,25 +224,34 @@ def calendar(s, courses: list[dict], quiet: bool) -> None:
                    "description": html_to_text(ev.get("description")) or None,
                    "html_url": ev.get("html_url") or f"{s.cfg.canvas_url}/calendar"}
             seen.append(row["id"])
-            prev = s.conn.execute("SELECT * FROM calendar_events WHERE id = ?", (row["id"],)).fetchone()
-            s.conn.execute(
-                """INSERT INTO calendar_events(id, course_id, title, start_at, end_at, all_day, location, description,
-                     html_url, active, first_seen)
-                   VALUES (:id, :course_id, :title, :start_at, :end_at, :all_day, :location, :description, :html_url, 1,
-                     :now)
-                   ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id, title=excluded.title,
-                     start_at=excluded.start_at, end_at=excluded.end_at, all_day=excluded.all_day,
-                     location=excluded.location, description=excluded.description, html_url=excluded.html_url, active=1""",
-                {**row, "now": s.now_iso})
-            if (row["start_at"] or "") < s.now_iso:
-                continue
-            info = {"titulo": row["title"], "inicio": row["start_at"], "fin": row["end_at"],
-                    "todo_el_dia": bool(row["all_day"]), "lugar": location,
-                    "texto": (row["description"] or "")[:400], "url": row["html_url"]}
-            if prev is None or not prev["active"]:
-                s.emit(quiet, "new_event", course, row["id"], info)
-            elif prev["start_at"] != row["start_at"]:
-                s.emit(quiet, "event_changed", course, row["id"], {**info, "inicio_anterior": prev["start_at"]})
+            store_event(s, course, row, quiet)
+    drop_events(s, start, seen)
+
+
+def store_event(s, course: dict, row: dict, quiet: bool) -> None:
+    prev = s.conn.execute("SELECT * FROM calendar_events WHERE id = ?", (row["id"],)).fetchone()
+    s.conn.execute(
+        """INSERT INTO calendar_events(id, course_id, title, start_at, end_at, all_day, location, description,
+             html_url, active, first_seen)
+           VALUES (:id, :course_id, :title, :start_at, :end_at, :all_day, :location, :description, :html_url, 1,
+             :now)
+           ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id, title=excluded.title,
+             start_at=excluded.start_at, end_at=excluded.end_at, all_day=excluded.all_day,
+             location=excluded.location, description=excluded.description, html_url=excluded.html_url, active=1""",
+        {**row, "now": s.now_iso})
+    if (row["start_at"] or "") < s.now_iso:
+        return
+    info = {"titulo": row["title"], "inicio": row["start_at"], "fin": row["end_at"],
+            "todo_el_dia": bool(row["all_day"]), "lugar": row["location"],
+            "texto": (row["description"] or "")[:400], "url": row["html_url"]}
+    if prev is None or not prev["active"]:
+        s.emit(quiet, "new_event", course, row["id"], info)
+    elif prev["start_at"] != row["start_at"]:
+        s.emit(quiet, "event_changed", course, row["id"], {**info, "inicio_anterior": prev["start_at"]})
+
+
+def drop_events(s, start: str, seen: list[int]) -> None:
+    """Events from `start` on that the aula no longer lists were cancelled."""
     marks = ",".join("?" * len(seen)) or "NULL"
     s.conn.execute(f"UPDATE calendar_events SET active = 0 WHERE start_at >= ? AND id NOT IN ({marks})", (start, *seen))
 

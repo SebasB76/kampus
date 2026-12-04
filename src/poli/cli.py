@@ -1,7 +1,8 @@
-"""`poli`: your university's Canvas (the aula virtual) from the terminal, or as tools for any agent.
+"""`poli`: your university's aula virtual (its Canvas or its Moodle) from the terminal, or as tools for any agent.
 
-    poli login                    pick your university and paste a Canvas token
-                                  (--universidad "nombre" or --url https://canvas.tu-u.edu skip the question)
+    poli login                    pick your university and connect your account: a Canvas token, or on Moodle
+                                  your user and password (--usuario) or the link its app launch page gives
+                                  (--universidad "nombre" or --url https://aula.tu-u.edu skip the question)
     poli estado                   the token, its renewal, and the last read of the aula
     poli renovar [--instalar | --quitar]
     poli logout
@@ -22,17 +23,29 @@ import argparse
 import getpass
 import json
 import logging
+import re
+import secrets
 import sys
 from importlib import resources
 
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from poli import Aula, materials, ocr, queries, renewal, schedule, search, timefmt, universities
-from poli.canvas import CanvasClient, CanvasError
-from poli.config import (ConfigError, canvas_token, load_config, now_utc, save_university, saved_university,
-                         secrets_path)
-from poli.store import connect
+from poli import (PAUSED_KEY, REFUSED_KEY, Aula, materials, moodle, moodle_sync, ocr, queries, renewal, schedule,
+                  search, timefmt, universities)
+from poli.canvas import CanvasClient, CanvasError, InvalidTokenError
+from poli.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
+                         save_university, saved_university, secrets_path, update_secret_values)
+from poli.store import connect, delete_meta, set_meta
+
+ADDRESS = re.compile(r"(https?://)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(/\S*)?", re.IGNORECASE)
+MOODLE_BROWSER_STEPS = """En {host} se entra con la cuenta de tu universidad, así que el token sale de tu navegador:
+  1. Inicia sesión en {host} en tu navegador, como siempre.
+  2. Abre esta dirección en ese mismo navegador:
+     {launch}
+  3. Aparece un enlace para abrir la app («Click here if the app does not open automatically», o su traducción).
+     Clic derecho sobre él → «Copiar dirección del enlace». Empieza con moodlemobile://token=
+"""
 
 
 class UsageError(Exception):
@@ -52,14 +65,18 @@ def _common() -> argparse.ArgumentParser:
 def build_parser() -> argparse.ArgumentParser:
     common = _common()
     parser = argparse.ArgumentParser(prog="poli", parents=[common],
-                                     description="El aula virtual (Canvas) de tu universidad desde la terminal o desde tu agente.")
+                                     description="El aula virtual de tu universidad (Canvas o Moodle) desde la terminal o desde tu agente.")
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="comando")
 
-    p = sub.add_parser("login", parents=[common], help="elegir tu universidad y guardar un token de Canvas")
+    p = sub.add_parser("login", parents=[common], help="elegir tu universidad y conectar tu cuenta del aula")
     where = p.add_mutually_exclusive_group()
     where.add_argument("--universidad", dest="university", help="nombre de tu universidad, para no preguntarlo")
-    where.add_argument("--url", help="dirección del Canvas de tu universidad, ej. https://canvas.tu-u.edu")
-    p.add_argument("--stdin", action="store_true", help="leer el token de la entrada estándar en vez de preguntarlo")
+    where.add_argument("--url", help="dirección del aula virtual de tu universidad (Canvas o Moodle), "
+                                     "ej. https://aula.tu-u.edu")
+    p.add_argument("--usuario", dest="username",
+                   help="solo Moodle: tu usuario, para entrar con usuario y contraseña (la contraseña no se guarda)")
+    p.add_argument("--stdin", action="store_true",
+                   help="leer el token (o, con --usuario, la contraseña) de la entrada estándar en vez de preguntarlo")
     p.add_argument("--sin-programar", dest="no_schedule", action="store_true",
                    help="no instalar la renovación automática (solo donde el aula vence los tokens antes de tiempo)")
     sub.add_parser("logout", parents=[common], help="borrar tus tokens del aula y de esta máquina")
@@ -326,11 +343,16 @@ def render_ocr(data) -> str:
 
 
 def render_status(data) -> str:
-    lines = [f"Universidad: {data['university']} ({data['canvas_url']})"]
+    on_moodle = data["lms"] == MOODLE
+    lines = [f"Universidad: {data['university']} ({'Moodle' if on_moodle else 'Canvas'}, {data['url']})"]
     if not data["token_saved"]:
         return lines[0] + "\nNo tienes un token guardado. Corre `poli login`."
     if data["chain_cut"]:
-        lines.append("❌ El aula rechazó tu token. Crea uno nuevo y corre `poli login`.")
+        lines.append("❌ El aula rechazó tu token. Corre `poli login` otra vez." if on_moodle
+                     else "❌ El aula rechazó tu token. Crea uno nuevo y corre `poli login`.")
+    elif on_moodle:
+        lines.append("✓ Token guardado: el mismo de la app de Moodle. Tu universidad decide cuánto dura; cuando deje "
+                     "de servir, corre `poli login` otra vez.")
     elif not data["renews"]:
         lines.append("✓ Token guardado. Dura hasta la fecha que elegiste al crearlo; no hace falta renovarlo.")
     elif data["server_fixed"]:
@@ -358,16 +380,16 @@ def render_renewal(result: renewal.RenewalResult | None) -> str:
     return "✓ Token renovado." if result.renewed else "✓ El token sigue fresco; no hizo falta renovarlo."
 
 
-def _token_saved() -> bool:
+def _token_saved(lms: str) -> bool:
     try:
-        return bool(renewal.load_secret_values().get("CANVAS_TOKEN"))
+        return bool(renewal.load_secret_values().get(TOKEN_KEY[lms]))
     except ConfigError:
         return False
 
 
 def _keep_alive(cfg) -> None:
     """Every command renews the token when it is due, so a student who uses it often never loses the chain."""
-    if not _token_saved():
+    if not _token_saved(cfg.lms):
         return
     try:
         renewal.maintain(cfg, now_utc(), wait=False)
@@ -404,14 +426,26 @@ def _ask(prompt: str) -> str:
     return sys.stdin.readline().strip()
 
 
+def university_at(address: str) -> universities.University:
+    """The university whose aula is at this address: one poli has a pack for, a Moodle (it says so itself to
+    anyone who asks), and otherwise a Canvas."""
+    try:
+        url = universities.normalize_url(address)
+    except ValueError:
+        raise UsageError(f"No entiendo esa dirección: {address}") from None
+    found = universities.by_url(url) or universities.detect_moodle(address)
+    if found is None:
+        return universities.University(name=urlsplit(url).netloc, canvas_url=url)
+    if found.host != urlsplit(url).netloc:  # the token must go where the student pointed, not where that site says
+        raise UsageError(f"Ese Moodle dice que su dirección es {found.canvas_url}. Si es la de tu universidad, "
+                         f"corre `poli login --url {found.canvas_url}`.")
+    return found
+
+
 def choose_university(args) -> universities.University | None:
     """The university this login is for; None keeps the one already saved."""
     if args.url:
-        try:
-            url = universities.normalize_url(args.url)
-        except ValueError:
-            raise UsageError(f"No entiendo esa dirección: {args.url}") from None
-        return universities.by_url(url) or universities.University(name=urlsplit(url).netloc, canvas_url=url)
+        return university_at(args.url)
     words = args.university
     if not words:
         try:
@@ -421,14 +455,16 @@ def choose_university(args) -> universities.University | None:
             pass
         if args.stdin:
             raise UsageError("Dime tu universidad: `poli login --universidad \"nombre\"` o `--url https://…`.")
-        words = _ask("¿Cuál es tu universidad? ")
+        words = _ask("¿Cuál es tu universidad? (su nombre, o la dirección de su aula virtual) ")
+    if ADDRESS.fullmatch(words.strip()):
+        return university_at(words)
     try:
         found = universities.search(words)
     except universities.DirectoryError as exc:
-        raise UsageError(f"{exc} Pasa la dirección de tu Canvas con `--url https://…`.") from None
+        raise UsageError(f"{exc} Pasa la dirección de tu aula virtual con `--url https://…`.") from None
     if not found:
-        raise UsageError(f"No encontré «{words}». Prueba con otro nombre, o pasa la dirección de tu Canvas "
-                         "(la que abres en el navegador) con `--url https://…`.")
+        raise UsageError(f"No encontré «{words}». Prueba con otro nombre, o pasa la dirección de tu aula virtual "
+                         "(la que abres en el navegador) con `--url https://…`. Si es un Moodle, así se entra.")
     if len(found) == 1:
         return found[0]
     listing = "\n".join(f"  {i}. {u.name} ({u.host})" for i, u in enumerate(found, start=1))
@@ -450,12 +486,94 @@ def _profile_timezone(cfg) -> str | None:
     return name
 
 
+def _moodle_token(args, cfg, site: dict) -> str:
+    """The app's token, by whichever way this student can get one. A password is asked for here, exchanged and
+    dropped: only the token is ever kept."""
+    host = urlsplit(cfg.url).netloc
+    if args.username:
+        try:
+            password = sys.stdin.readline().rstrip("\n") if args.stdin else getpass.getpass(
+                f"Contraseña de {args.username} en {host} (no se guarda): ")
+        except EOFError:
+            password = ""
+        return moodle.request_token(cfg.url, args.username, password)
+    if args.stdin:
+        return moodle.pasted_token(sys.stdin.readline())
+    in_browser = site.get("typeoflogin") in (moodle.LOGIN_BROWSER, moodle.LOGIN_EMBEDDED_BROWSER)
+    username = "" if in_browser else _ask(
+        f"Tu usuario de {host} (Enter si entras con Google, Microsoft o la cuenta de tu universidad): ")
+    if username:
+        return moodle.request_token(cfg.url, username, getpass.getpass("Tu contraseña (no se guarda): "))
+    passport = secrets.token_hex(8)
+    sys.stderr.write(MOODLE_BROWSER_STEPS.format(host=host, launch=moodle.launch_url(cfg.url, site, passport)))
+    return moodle.pasted_token(getpass.getpass("Pega aquí esa dirección (no se ve mientras la pegas): "),
+                               base_url=cfg.url, passport=passport)
+
+
+def _moodle_timezone(client: moodle.MoodleClient, me: int) -> str | None:
+    """The zone in the student's Moodle profile. Most leave it at «the site's», which Moodle does not tell: the
+    computer's own stands in."""
+    try:
+        name = str(client.call("core_user_get_users_by_field", {"field": "id", "values": [me]})[0].get("timezone"))
+        ZoneInfo(name)
+    except (CanvasError, AttributeError, LookupError, TypeError, ValueError):
+        return local_timezone()
+    return name
+
+
+def moodle_login(args, cfg) -> int:
+    as_json = getattr(args, "json", False)
+    site = moodle.public_config(cfg.url)
+    if site is None:
+        raise UsageError(f"{cfg.url} no responde como un Moodle. Pasa la dirección que abres en el navegador con "
+                         "`poli login --url https://…`.")
+    if not site.get("enablemobilewebservice"):
+        raise UsageError(f"{cfg.university} tiene apagados los servicios de la app de Moodle, que son los que poli "
+                         "usa para leer el aula. Solo la administración de tu universidad puede encenderlos.")
+    token = _moodle_token(args, cfg, site)
+    client = moodle.MoodleClient(cfg.url, token)
+    try:
+        me = client.call("core_webservice_get_site_info")["userid"]
+    except InvalidTokenError:
+        raise UsageError("Moodle no aceptó ese token. Si lo copiaste del navegador, copia la dirección entera.") from None
+    update_secret_values({TOKEN_KEY[MOODLE]: token})
+    conn = connect(cfg.db_path)
+    try:
+        set_meta(conn, moodle_sync.USER_ID, str(me))
+        delete_meta(conn, REFUSED_KEY, PAUSED_KEY)
+        conn.commit()
+    finally:
+        conn.close()
+    if not saved_university().get("timezone") and (zone := _moodle_timezone(client, me)):
+        save_university(cfg.url, cfg.university, zone, MOODLE)
+        cfg = load_config()
+    aula = Aula(cfg=cfg, explicit=True)
+    note = ""
+    try:
+        courses = aula.sync().courses
+    except CanvasError as exc:
+        courses, note = None, f"\n⚠ No pude leer el aula todavía ({exc})."
+    finally:
+        aula.close()
+    read = f"\n✓ Leí tus {courses} materias." if courses is not None else ""
+    _out({"saved": True, "university": cfg.university, "lms": cfg.lms, "url": cfg.url, "canvas_url": cfg.url,
+          "timezone": str(cfg.tz), "renewed": False, "renewal_error": None, "courses": courses}, as_json,
+         lambda d: f"✓ {cfg.university} (Moodle): token verificado y guardado en {secrets_path()}.\n"
+                   "✓ Es el mismo token de la app de Moodle. Tu universidad decide cuánto dura; cuando deje de "
+                   f"servir, corre `poli login` otra vez.{read}{note}")
+    return 0
+
+
 def login(args) -> int:
     as_json = getattr(args, "json", False)
     chosen = choose_university(args)
     if chosen is not None:
-        save_university(chosen.canvas_url, chosen.name, chosen.timezone)
+        save_university(chosen.canvas_url, chosen.name, chosen.timezone, chosen.lms)
     cfg = load_config()
+    if cfg.lms == MOODLE:
+        return moodle_login(args, cfg)
+    if args.username:
+        raise UsageError("`--usuario` es para Moodle. En Canvas se entra con un token: corre `poli login` sin él.")
     try:
         token = sys.stdin.readline() if args.stdin else getpass.getpass(
             f"Pega tu token de Canvas ({urlsplit(cfg.canvas_url).netloc} → Cuenta → Configuración → "
@@ -478,8 +596,8 @@ def login(args) -> int:
     read = f"\n✓ Leí tus {courses} materias." if courses is not None else ""
     kept = (render_renewal(result) if renews
             else "✓ Dura hasta la fecha que elegiste al crearlo; cuando venza, crea otro y corre `poli login`.")
-    _out({"saved": True, "university": cfg.university, "canvas_url": cfg.canvas_url, "timezone": str(cfg.tz),
-          "renewed": result.renewed, "renewal_error": result.renewal_error or None, "courses": courses}, as_json,
+    _out({"saved": True, "university": cfg.university, "lms": cfg.lms, "url": cfg.url, "canvas_url": cfg.canvas_url,
+          "timezone": str(cfg.tz), "renewed": result.renewed, "renewal_error": result.renewal_error or None, "courses": courses}, as_json,
          lambda d: f"✓ {cfg.university}: token verificado y guardado en {secrets_path()}.\n{kept}{read}{note}")
     return 0
 
@@ -491,11 +609,15 @@ def account(args) -> int:
         return login(args)
     cfg = load_config()
     if args.cmd == "logout":
-        deleted = renewal.revoke(cfg, now_utc()) if _token_saved() else 0
+        # Moodle's token is the one its app holds on the student's phone: revoking it would log them out there.
+        on_moodle = cfg.lms == MOODLE
+        deleted = renewal.revoke(cfg, now_utc()) if not on_moodle and _token_saved(cfg.lms) else 0
         secrets_path().unlink(missing_ok=True)
         removed = schedule.uninstall()
         _out({"revoked": deleted}, as_json,
-             lambda d: f"Listo: borré {deleted} token(s) del aula y el token de esta máquina. {removed}")
+             lambda d: ("Listo: borré el token de esta máquina. En Moodle sigue vivo, porque es el mismo de la app "
+                        "de Moodle en tu teléfono." if on_moodle else
+                        f"Listo: borré {deleted} token(s) del aula y el token de esta máquina. {removed}"))
         return 0
     if args.cmd == "renovar":
         if cfg.token_lifetime is None:
@@ -519,9 +641,10 @@ def account(args) -> int:
         meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
     finally:
         conn.close()
-    saved = _token_saved()
-    fingerprint = renewal.token_fingerprint(renewal.load_secret_values().get("CANVAS_TOKEN", "")) if saved else None
-    data = {"university": cfg.university, "canvas_url": cfg.canvas_url, "token_saved": saved,
+    saved = _token_saved(cfg.lms)
+    fingerprint = renewal.token_fingerprint(renewal.load_secret_values().get(TOKEN_KEY[cfg.lms], "")) if saved else None
+    data = {"university": cfg.university, "lms": cfg.lms, "url": cfg.url, "canvas_url": cfg.canvas_url,
+            "token_saved": saved,
             "renews": cfg.token_lifetime is not None,
             "renew_after_minutes": int(cfg.token_lifetime.total_seconds() * 2 / 3 // 60) if cfg.token_lifetime else None,
             "chain_cut": saved and meta.get(renewal.REFUSED_KEY) == fingerprint,

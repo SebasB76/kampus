@@ -32,7 +32,7 @@ from poli.canvas import (
     InvalidTokenError,
     ThrottledError,
 )
-from poli.config import CoreConfig
+from poli.config import MOODLE, CoreConfig
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +90,9 @@ def _meta(client: CanvasClient, row: sqlite3.Row) -> dict:
     raise CanvasError(f"No tengo acceso a {row['display_name']} en el aula virtual", 403)
 
 
-def download(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConfig, file_id: int, *, force: bool = False) -> Path:
-    """Download one file (read-only GET) into its course folder; returns the local path."""
+def download(conn: sqlite3.Connection, client, cfg: CoreConfig, file_id: int, *, force: bool = False) -> Path:
+    """Download one file (a read: `client` is the aula's read-only client) into its course folder; returns the
+    local path."""
     row = conn.execute("SELECT * FROM files WHERE id = ?", (file_id,)).fetchone()
     if row is None:
         raise KeyError(file_id)
@@ -106,9 +107,10 @@ def download(conn: sqlite3.Connection, client: CanvasClient, cfg: CoreConfig, fi
     if row["size"] and row["size"] > cap:
         raise CanvasError(f"{row['display_name']} pesa {row['size'] / 1024 / 1024:.0f} MB, más que el tope de "
                           f"{cfg.max_file_mb:g} MB (material.tamano_maximo_mb en config.toml)")
-    url = _meta(client, row).get("url")
+    # Moodle's catalog already carries each file's address; Canvas hands out a fresh one per download.
+    url = row["download_url"] if cfg.lms == MOODLE else _meta(client, row).get("url")
     if not url:
-        raise CanvasError(f"Canvas no da enlace de descarga para {row['display_name']}")
+        raise CanvasError(f"El aula no da enlace de descarga para {row['display_name']}")
     folder = course_dir(conn, cfg, row["course_id"])
     if here:
         dest = here

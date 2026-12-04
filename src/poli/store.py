@@ -20,6 +20,8 @@ Tables:
   module_items   every item of the course's Modules in the order the student sees them (titles, files,
                  videos, pages, assignments, outside tools like Perusall, links), each with its aula link
   unreachable    files linked somewhere that this student cannot open (retried weekly)
+  file_keys      Moodle only: its files have an address but no id, so each one gets a number here the first time
+                 it is seen, and keeps it
   bibliography   the main and complementary books parsed from each syllabus
   events         changes detected by a sync (new assignment, grade posted, ...);
                  consumers such as the bot mark them delivered
@@ -183,6 +185,11 @@ CREATE TABLE IF NOT EXISTS unreachable (
     file_id INTEGER NOT NULL,
     checked_at TEXT NOT NULL,
     PRIMARY KEY (course_id, file_id)
+);
+
+CREATE TABLE IF NOT EXISTS file_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE
 );
 
 CREATE TABLE IF NOT EXISTS bibliography (
