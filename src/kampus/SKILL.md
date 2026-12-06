@@ -12,6 +12,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 | Need | Command |
 |---|---|
 | What changed since the user last asked (due dates moved, grades, announcements, files) | `kampus changes --json` (`--days 3`, `--peek`) |
+| Today at a glance: status, due today and tomorrow, what's new since the last brief | `kampus brief --json` (`--peek`) |
 | The next weeks at a glance: what to start first, clashes, how the user is doing | `kampus radar --json` (`--days 14`, `--course`) |
 | Active courses | `kampus courses --json` |
 | Pending work, by due date | `kampus assignments --json` (`--days 7`, `--course calculus`) |
@@ -41,6 +42,10 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
 - **"Anything new?"**: `kampus changes --json`. It answers what changed since the last time the user (or you) asked,
   and remembers that look: pass `--peek` to look without using it up, or `--days N` for a window.
   `due_changed` carries `previous_due_at` and `due_at`; `grade_changed` carries `previous_score`.
+- **"Good morning" / "What's today?"**: `kampus brief --json`. Lead with `status.action`, then `overdue`,
+  `today` (times in the user's zone) and `tomorrow`, then `new.summary` and the `highlights` worth a line (a
+  grade, a due date moved, an announcement). Keep it to a few lines. To get it every morning as a desktop
+  notification, the user runs `kampus brief --install` (`--at 06:45` for another time; `--uninstall` stops it).
 - **"What should I do now?" / "How am I doing?"**: `kampus radar --json`. `status.state` is `on_track`,
   `overloaded` (four or more things in three days, or a clash), `behind` (overdue work) or `stuck` (a course out
   of reach or past the absence limit), and `status.action` is the next concrete step. `most_urgent` (overdue work

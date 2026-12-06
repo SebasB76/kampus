@@ -18,12 +18,20 @@ read and update the same count.
 within hours), with a first step and each item's weight; three things within two days are a clash and an
 overloaded status. Days later an overdue workshop makes the status «behind», an announcement's date with nothing due
 that day is shown as unconfirmed while one that matches the LMS is not, and absences past the limit make it «stuck».
+
+`test_brief`: the morning brief says what is due today and tomorrow and starts with the radar's status; as a
+notification it goes to `notify-send` (a stand-in here) with the text as arguments. The next morning it tells what
+changed since the last brief without using up what `kampus changes` shows, and nothing twice. `--install` writes a
+daily systemd timer (a stand-in `systemctl`) at the time asked, that a sleeping computer catches up on; `status`
+shows it, a time that isn't one is refused, and `--uninstall` removes it.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+from pathlib import Path
 
 from fake_canvas import FakeCanvas
 from test_e2e import CLI, MANUAL, Student, at
@@ -171,3 +179,57 @@ def test_radar(tmp_path):
         tool, = mcp(s, later + 3, ("radar", {"days": 7}))
         stuck = json.loads(tool["content"][0]["text"])["status"]
         assert stuck["state"] == "stuck" and "FÍSICA" in stuck["action"], stuck
+
+
+def stand_in(folder: Path, name: str, log: Path) -> None:
+    """A command that writes its arguments, one per line, to `log` and succeeds."""
+    folder.mkdir(exist_ok=True)
+    script = folder / name
+    script.write_text(f"#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> '{log}'\necho --- >> '{log}'\n",
+                      encoding="utf-8")
+    script.chmod(0o755)
+
+
+def test_brief(tmp_path):
+    bin_dir, notes, calls = tmp_path / "bin", tmp_path / "notify.log", tmp_path / "systemctl.log"
+    stand_in(bin_dir, "notify-send", notes)
+    stand_in(bin_dir, "systemctl", calls)
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.env |= {"PATH": f"{bin_dir}{os.pathsep}{s.env['PATH']}", "XDG_CONFIG_HOME": str(tmp_path / "xdg")}
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+
+        first = s.json("brief", "--notify", minutes=1)
+        assert first["status"]["state"] == "overloaded" and first["weekday"] == "Monday"
+        assert [i["title"] for i in first["today"]] == ["Deber 2: Continuidad"]
+        assert [i["title"] for i in first["tomorrow"]] == ["Taller 3: Derivadas"]
+        assert first["new"]["summary"] == "" and not first["new"]["since_last_brief"]
+        assert first["notified"]
+        sent = notes.read_text(encoding="utf-8").split("\n")
+        assert sent[:3] == ["--app-name=kampus", "--urgency=normal", "kampus — Overloaded"], sent
+        assert "Today: Deber 2: Continuidad (10:00)" in sent and "Tomorrow: 1 due" in sent
+
+        canvas.state = "state2"
+        morning = 24 * 60 + 30  # Tuesday 07:00
+        text = s.run("brief", minutes=morning).stdout
+        assert text.startswith("Tuesday Sep 29\n⚠ Overloaded") and "New since Mon Sep 28, 06:31: 1 grade" in text, text
+        assert "✅ FÍSICA I - II PAO 2026: Tarea 1: Vectores — 9/10" in text
+        again = s.json("brief", minutes=morning + 1)
+        assert again["new"]["since_last_brief"] and again["new"]["counts"] == {}, "the brief tells nothing twice"
+        kinds = {c["kind"] for c in s.json("changes", minutes=morning + 2)["changes"]}
+        assert {"grade_posted", "due_changed", "new_announcement"} <= kinds, "the brief didn't use them up"
+
+        tool, = mcp(s, morning + 3, ("brief", {"peek": True}))
+        assert json.loads(tool["content"][0]["text"])["today"][0]["title"] == "Taller 2: Movimiento parabólico"
+
+        done = s.run("brief", "--install", "--at", "6:45", minutes=morning + 4)
+        assert "every day at 06:45" in done.stdout, done.stdout
+        units = tmp_path / "xdg" / "systemd" / "user"
+        timer = (units / "kampus-brief.timer").read_text(encoding="utf-8")
+        assert "OnCalendar=*-*-* 06:45:00" in timer and "Persistent=true" in timer
+        assert (units / "kampus-brief.service").read_text(encoding="utf-8").rstrip().endswith("kampus brief --notify")
+        assert "enable\n--now\nkampus-brief.timer" in calls.read_text(encoding="utf-8")
+        assert s.json("status")["brief"] == "systemd timer, every day at 06:45"
+        assert "not a time of day" in s.json("brief", "--install", "--at", "25:00", ok=False)["error"]
+        assert "Removed the morning brief" in s.run("brief", "--uninstall").stdout
+        assert not (units / "kampus-brief.timer").exists() and s.json("status")["brief"] is None

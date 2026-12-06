@@ -135,6 +135,8 @@ To add yours, copy one of those files with your university's name and open a pul
 
 ```bash
 kampus changes                         # what changed since you last asked: due dates moved, grades, files…
+kampus brief                           # today at a glance: what's due, what's new, how you're doing
+kampus brief --install                 # …as a desktop notification every morning at 07:00 (--at 06:45)
 kampus radar                           # the next two weeks: what to start first, clashes, how you're doing
 kampus assignments --days 7            # what's due this week
 kampus announcements --course calculus # announcements of one course
@@ -147,6 +149,10 @@ kampus search "chain rule"             # search inside downloaded material
 ```
 
 Every command takes `--json` for agents. `kampus --help` lists them all.
+
+The morning brief runs from a systemd timer on Linux (it needs `notify-send`, from libnotify) and from a
+LaunchAgent on macOS; if your computer is asleep at that hour, it shows up when it wakes. It tells what changed since
+the previous brief, and keeps its own count, so it doesn't use up what `kampus changes` shows.
 
 ## Connect it to your agent
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, attendance, changes, grading, planner, queries, renewal, search
+from kampus import Campus, __version__, attendance, brief, changes, grading, planner, queries, renewal, search
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -82,6 +82,13 @@ def build(campus: Campus) -> Server:
                                                        peek=bool(a.get("peek")))),
              {"course": COURSE, "days": {"type": "number", "exclusiveMinimum": 0},
               "peek": {"type": "boolean", "description": "Look without marking these as seen"}}),
+        Tool("brief", "The student's morning brief: the radar's `status` line, what is `overdue`, due `today` and "
+             "`tomorrow`, the `most_urgent` item with a `first_step`, and what is `new` since the last brief "
+             "(`counts` by kind and `highlights`: grades, due dates moved, announcements, messages). Give it as a "
+             "few short lines, status first. `peek` leaves the brief's «last seen» mark where it was.",
+             reading(lambda a: brief.brief(campus.conn, campus.now(), campus.cfg.tz, campus.cfg.lms,
+                                           campus.cfg.passing_grade, ids(a), peek=bool(a.get("peek")))),
+             {"course": COURSE, "peek": {"type": "boolean", "description": "Look without marking the news as seen"}}),
         Tool("radar", "The next `days` (default 14) at a glance: `status` (on_track, behind, overloaded or stuck, "
              "with one concrete `action`), `most_urgent` with a `first_step`, the next item of each course, "
              "`clashes` (3+ things within 2 days), every item with its `weight` in the final grade where known, and "
