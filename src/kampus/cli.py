@@ -18,7 +18,7 @@
     kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
     kampus attendance --course X --total 32 --min 70 --absent 6   how many more classes you can miss
     kampus courses | assignments | announcements | grades | people | messages | calendar | forums
-    kampus files [list | download <id>... | read <id> --pages 3-5]
+    kampus files [list | download <id>... | read <id> --pages 3-5 | mirror [--to DIR] [--weeks 1-6]]
     kampus links | search "question" | sync [--material] | ocr
 
 Human-readable by default; `--json` for agents. Reads only: the one write is the renewal
@@ -31,18 +31,20 @@ import argparse
 import getpass
 import json
 import logging
+import os
 import re
 import secrets
 import subprocess
 import sys
 from datetime import date
 from importlib import resources
+from pathlib import Path
 
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, changes, grading, materials, moodle, moodle_sync, ocr,
-                    plan, planner, queries, renewal, schedule, search, timefmt, universities, week)
+                    mirror, plan, planner, queries, renewal, schedule, search, timefmt, universities, week)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -190,11 +192,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--course", dest="course")
 
     p = sub.add_parser("files", parents=[common], help="the course material: list, download, read")
-    p.add_argument("action", nargs="?", choices=["list", "download", "read"], default="list")
+    p.add_argument("action", nargs="?", choices=["list", "download", "read", "mirror"], default="list")
     p.add_argument("ids", nargs="*", type=int, help="file ID (from `kampus files`)")
     p.add_argument("--course", dest="course")
     p.add_argument("--name", dest="name", help="part of the name, module, section or folder (e.g. 'week 3')")
     p.add_argument("--pages", dest="pages", help="for read: a page range, e.g. 3-5")
+    p.add_argument("--to", dest="to", help="for mirror: the folder (default ~/Documents/kampus)")
+    p.add_argument("--weeks", dest="weeks", help="for mirror: only these weeks, e.g. 3 or 1-6")
+    p.add_argument("--dry-run", dest="dry_run", action="store_true", help="for mirror: say what it would copy")
 
     p = sub.add_parser("links", parents=[common], help="links outside the LMS (Dropbox, SharePoint, videos)")
     p.add_argument("--course", dest="course")
@@ -1086,6 +1091,8 @@ def run(args, campus: Campus) -> int:
     elif cmd == "files":
         if args.action == "list":
             _out(queries.files(conn, ids, args.name), as_json, lambda r: render_files(r, campus.cfg.max_file_mb))
+        elif args.action == "mirror":
+            return mirror_command(args, campus, ids)
         elif args.action == "read":
             if len(args.ids) != 1:
                 raise UsageError("Usage: kampus files read <id> [--pages 3-5]")
@@ -1100,6 +1107,55 @@ def run(args, campus: Campus) -> int:
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
     return 0
+
+
+def mirror_root(cfg) -> Path:
+    configured = (cfg.raw.get("material") or {}).get("mirror_dir")
+    if configured:
+        return Path(os.path.expanduser(str(configured)))
+    documents = Path.home() / "Documents"
+    return (documents if documents.is_dir() else Path.home()) / "kampus"
+
+
+def mirror_command(args, campus: Campus, ids: list[int] | None) -> int:
+    file_ids = set(args.ids) if args.ids else None
+    if args.weeks:
+        try:
+            first, last = _parse_range(args.weeks)
+        except ValueError:
+            raise UsageError("--weeks takes a week or a range, like 3 or 1-6.") from None
+        try:
+            found = week.material(campus.conn, campus.now(), campus.cfg.tz, ids, first, last)
+        except week.WeekError as exc:
+            raise UsageError(str(exc)) from None
+        file_ids = (file_ids or set()) | {f["file_id"] for c in found for w in c["weeks"] for f in w["files"]}
+    if args.name:
+        named = {f["id"] for f in queries.files(campus.conn, ids, args.name)}
+        file_ids = named if file_ids is None else file_ids & named
+    root = Path(os.path.expanduser(args.to)) if args.to else mirror_root(campus.cfg)
+    data = mirror.mirror(campus, ids, file_ids, root, dry_run=args.dry_run)
+    _out(data, getattr(args, "json", False), render_mirror)
+    return 1 if data["skipped"] and not (data["copied"] or data["updated"] or data["already"]) else 0
+
+
+def render_mirror(d) -> str:
+    verb = "Would copy" if d["dry_run"] else "Copied"
+    lines = []
+    for s in d["copied"]:
+        lines.append(f"  + {Path(s['target']).relative_to(d['to'])}")
+    for s in d["updated"]:
+        lines.append(f"  ↻ {Path(s['target']).relative_to(d['to'])} (changed on the LMS; your "
+                     "earlier copy stays)")
+    for s in d["skipped"]:
+        lines.append(f"  ✗ {s['file']}: {s['reason']}")
+    for s in d["not_ours"]:
+        lines.append(f"  · {Path(s['target']).relative_to(d['to'])} is already there and isn't kampus's copy: "
+                     "left alone")
+    head = (f"{verb} {len(d['copied'])} new file(s)" + (f" and {len(d['updated'])} updated" if d["updated"] else "")
+            + f" into {d['to']}" + (f"; {d['already']} already there." if d["already"] else "."))
+    if not (d["copied"] or d["updated"] or d["skipped"] or d["not_ours"]):
+        head = f"Nothing new: {d['already']} file(s) already in {d['to']}." if d["already"] else "No files to mirror."
+    return "\n".join([head, *lines])
 
 
 def week_command(args, campus: Campus, ids: list[int] | None) -> int:
