@@ -15,6 +15,7 @@ and after Canvas kept throttling nothing reads it for a while, unless the reader
 from __future__ import annotations
 
 import hashlib
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,6 +31,7 @@ from kampus.canvas import CanvasClient, InvalidTokenError, ThrottledError
 from kampus.config import MOODLE, CoreConfig, lms_token, load_config, now_utc
 from kampus.moodle import MoodleClient
 
+log = logging.getLogger(__name__)
 REFUSED_KEY = "canvas_token_refused"  # fingerprint of the token Canvas answered 401
 PAUSED_KEY = "canvas_paused_until"    # after Canvas kept throttling, no reads before this
 PAUSE = timedelta(hours=1)
@@ -102,8 +104,21 @@ class Campus:
 
     def _sync(self) -> _sync.SyncReport:
         with self._reading() as client:
-            return _sync.sync(self.conn, client, self.cfg, self.now(),
-                              budget=CATALOG_BUDGET if self.background else None)
+            report = _sync.sync(self.conn, client, self.cfg, self.now(),
+                                budget=CATALOG_BUDGET if self.background else None)
+        self.refresh_plan()
+        return report
+
+    def refresh_plan(self):
+        """Rewrite the week's plan page if the student has one (plan.py); its path, or None."""
+        from kampus import plan as _plan
+        try:
+            return _plan.refresh(self.cfg.data_dir, lambda: (
+                _plan.build(self.conn, self.now(), self.cfg.tz, self.cfg.lms, self.cfg.passing_grade),
+                self.cfg.tz, self.cfg.university))
+        except Exception as exc:  # the page is a convenience: a sync never fails over it
+            log.warning("kampus: couldn't update the plan page (%s)", exc)
+            return None
 
     def sync(self, *, materials: bool = False) -> _sync.SyncReport:
         with _store.sync_lock(self.cfg.data_dir):

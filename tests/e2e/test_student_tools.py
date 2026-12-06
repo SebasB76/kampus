@@ -24,6 +24,12 @@ notification it goes to `notify-send` (a stand-in here) with the text as argumen
 changed since the last brief without using up what `kampus changes` shows, and nothing twice. `--install` writes a
 daily systemd timer (a stand-in `systemctl`) at the time asked, that a sleeping computer catches up on; `status`
 shows it, a time that isn't one is refused, and `--uninstall` removes it.
+
+`test_plan`: the week gets one must-do a day: what is due today, heavy work early, work due at 07:00 the day before,
+the exam on its day, and nothing after its deadline. The page escapes what the LMS wrote and marks code. `kampus
+done` takes an assignment off pending and rewrites the page; a second time says it is already done, words that fit
+two assignments ask for the id, and `--undo` puts it back. A sync rewrites the page with what is new, and the MCP
+tools mark and plan alike.
 """
 
 from __future__ import annotations
@@ -233,3 +239,48 @@ def test_brief(tmp_path):
         assert "not a time of day" in s.json("brief", "--install", "--at", "25:00", ok=False)["error"]
         assert "Removed the morning brief" in s.run("brief", "--uninstall").stdout
         assert not (units / "kampus-brief.timer").exists() and s.json("status")["brief"] is None
+
+
+def test_plan(tmp_path):
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+        week = s.json("plan")
+        page = Path(week["path"])
+        must = [(d["weekday"], d["must_do"] and d["must_do"]["action"]) for d in week["days"]]
+        assert must[:5] == [
+            ("Monday", "Finish and hand in Deber 2: Continuidad"),
+            ("Tuesday", "Finish and hand in Taller 3: Derivadas"),
+            ("Wednesday", "Work on Práctica 4: Regla de la cadena (due Thu Oct 1, 07:00)"),
+            ("Thursday", "Sit Examen parcial at 08:00"),
+            ("Friday", "Finish and hand in Informe de laboratorio 1")], must
+        for d in week["days"]:
+            if d["must_do"]:
+                assert d["must_do"]["due"][:10] >= d["date"] or d["must_do"]["late"], d
+        html = page.read_text(encoding="utf-8")
+        assert "Sit Examen parcial at 08:00" in html and "<code>kampus files download 5006</code>" in html
+        assert "<script" not in html and "<b>Today</b>28 Sep" in html
+        assert "<h1>Finish and hand in Deber 2: Continuidad today.</h1>" in html, "the heading is today's must-do"
+
+        done = s.run("done", "taller", "3", minutes=1).stdout
+        assert "«Taller 3: Derivadas»" in done and "kampus done 2003 --undo" in done
+        assert 2003 not in {a["id"] for a in s.json("assignments", minutes=2)}
+        assert "Taller 3" not in page.read_text(encoding="utf-8"), "kampus done rewrites the page"
+        assert "already handed in (you marked it)" in s.json("done", "2003", minutes=3, ok=False)["error"]
+        assert s.json("done", "2003", "--undo", minutes=4)["done"] is False
+        assert "Finish and hand in Taller 3" in page.read_text(encoding="utf-8")
+
+        canvas.state = "state2"
+        s.run("sync", minutes=24 * 60)
+        assert "Taller 2: Movimiento parabólico" in page.read_text(encoding="utf-8"), "a sync rewrites the page"
+        canvas.state = "state3"
+        s.run("sync", minutes=2 * 24 * 60 + 210)
+        assert "<h1>Hand in Taller 3: Derivadas (overdue) today.</h1>" in page.read_text(encoding="utf-8"), \
+            "overdue work first (the heaviest), even before heavier work due tomorrow"
+        both = s.json("done", "taller", minutes=24 * 60 + 1, ok=False)["error"]
+        assert "Several assignments match" in both and "3004" in both and "2003" in both
+
+        marked, planned = mcp(s, 24 * 60 + 2, ("mark_done", {"assignment_id": 3004}), ("plan", {}))
+        assert json.loads(marked["content"][0]["text"])["plan_updated"]
+        planned = json.loads(planned["content"][0]["text"])
+        assert planned["page"] == str(page) and "Taller 2" not in json.dumps(planned, ensure_ascii=False)

@@ -137,6 +137,8 @@ To add yours, copy one of those files with your university's name and open a pul
 kampus changes                         # what changed since you last asked: due dates moved, grades, files…
 kampus brief                           # today at a glance: what's due, what's new, how you're doing
 kampus brief --install                 # …as a desktop notification every morning at 07:00 (--at 06:45)
+kampus plan --open                     # this week, one must-do a day, as a page that updates on every sync
+kampus done "lab report"               # you handed it in outside the LMS: it leaves your pending list
 kampus radar                           # the next two weeks: what to start first, clashes, how you're doing
 kampus assignments --days 7            # what's due this week
 kampus announcements --course calculus # announcements of one course

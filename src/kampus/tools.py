@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, attendance, brief, changes, grading, planner, queries, renewal, search
+from kampus import Campus, __version__, attendance, brief, changes, grading, plan, planner, queries, renewal, search
+from kampus import store
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -66,6 +67,16 @@ def build(campus: Campus) -> Server:
             raise ToolError(str(exc)) from exc
         return attendance.overview(campus.conn, found)
 
+    def mark_done(args: dict):
+        found = queries.assignment(campus.conn, campus.now(), int(args["assignment_id"]))
+        undo = bool(args.get("undo"))
+        if not undo and found["submitted"] and found["id"] not in queries.marked_done(campus.conn):
+            raise ToolError(f"«{found['assignment']}» is already handed in: the LMS says so.")
+        store.set_marked_submitted(campus.conn, found["id"], not undo, campus.now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+        page = campus.refresh_plan()
+        return {"id": found["id"], "assignment": found["assignment"], "course": found["course"], "done": not undo,
+                "plan_updated": page is not None}
+
     def sync(args: dict):
         try:
             report = campus.sync(materials=bool(args.get("syllabi")))
@@ -89,6 +100,19 @@ def build(campus: Campus) -> Server:
              reading(lambda a: brief.brief(campus.conn, campus.now(), campus.cfg.tz, campus.cfg.lms,
                                            campus.cfg.passing_grade, ids(a), peek=bool(a.get("peek")))),
              {"course": COURSE, "peek": {"type": "boolean", "description": "Look without marking the news as seen"}}),
+        Tool("plan", "This week as one must-do per day (`days`, each with `must_do`: an `action`, the item and a "
+             "`first_step`, and everything else `due` that day): heavy work starts two days early, exams get review "
+             "days, work due before noon is done the day before. `page` is the HTML page the student keeps, when "
+             "they made one with `kampus plan`.",
+             reading(lambda a: {**plan.build(campus.conn, campus.now(), campus.cfg.tz, campus.cfg.lms,
+                                             campus.cfg.passing_grade),
+                                "page": str(plan.path(campus.cfg.data_dir))
+                                if plan.path(campus.cfg.data_dir).exists() else None})),
+        Tool("mark_done", "Record, on this computer only, that the student handed an assignment in outside the "
+             "LMS (on paper, by email, in the lab): it leaves pending, radar, brief and plan. `undo` puts it back. "
+             "Only when the student says so; find the id with `find_assignments`. Nothing is sent to the LMS.",
+             reading(mark_done, refresh=False),
+             {"assignment_id": {"type": "integer"}, "undo": {"type": "boolean"}}, ["assignment_id"]),
         Tool("radar", "The next `days` (default 14) at a glance: `status` (on_track, behind, overloaded or stuck, "
              "with one concrete `action`), `most_urgent` with a `first_step`, the next item of each course, "
              "`clashes` (3+ things within 2 days), every item with its `weight` in the final grade where known, and "
@@ -183,7 +207,8 @@ def build(campus: Campus) -> Server:
              sync, {"syllabi": {"type": "boolean", "description": "Also download each course's new syllabus"}}),
     ]
     for tool in tools:
-        tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme", "record_attendance")
+        tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme", "record_attendance",
+                                         "mark_done")
     return Server("kampus", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
 
 

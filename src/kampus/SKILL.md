@@ -13,6 +13,8 @@ in the language the user writes in. Always pass `--json` and parse the output.
 |---|---|
 | What changed since the user last asked (due dates moved, grades, announcements, files) | `kampus changes --json` (`--days 3`, `--peek`) |
 | Today at a glance: status, due today and tomorrow, what's new since the last brief | `kampus brief --json` (`--peek`) |
+| This week as one must-do a day, and a page the user keeps open | `kampus plan --json` (`--open`) |
+| The user handed something in outside the LMS (on paper, by email) | `kampus done <id> --json` (`--undo`) |
 | The next weeks at a glance: what to start first, clashes, how the user is doing | `kampus radar --json` (`--days 14`, `--course`) |
 | Active courses | `kampus courses --json` |
 | Pending work, by due date | `kampus assignments --json` (`--days 7`, `--course calculus`) |
@@ -46,6 +48,14 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
   `today` (times in the user's zone) and `tomorrow`, then `new.summary` and the `highlights` worth a line (a
   grade, a due date moved, an announcement). Keep it to a few lines. To get it every morning as a desktop
   notification, the user runs `kampus brief --install` (`--at 06:45` for another time; `--uninstall` stops it).
+- **"Plan my week"**: `kampus plan --json`. Each of `days` has one `must_do` (its `action`, the item and a
+  `first_step`) and everything else `due` that day: heavy work starts two days early, exams get review days and
+  are the must-do of their day, work due before noon is done the day before. It also writes a page (`path`) that
+  every sync rewrites; `--open` opens it.
+- **"I already handed in the lab report"** (on paper, by email, in the lab): find its `id` (`kampus done "lab
+  report"` matches words too, and asks for the id when two fit), then `kampus done <id> --json`. It is only on this
+  computer: it leaves pending, radar, brief and plan, and `--undo` puts it back. Never for work the user hasn't
+  said they handed in.
 - **"What should I do now?" / "How am I doing?"**: `kampus radar --json`. `status.state` is `on_track`,
   `overloaded` (four or more things in three days, or a clash), `behind` (overdue work) or `stuck` (a course out
   of reach or past the absence limit), and `status.action` is the next concrete step. `most_urgent` (overdue work
