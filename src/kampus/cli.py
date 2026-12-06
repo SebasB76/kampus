@@ -11,6 +11,7 @@
 
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
     kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
+    kampus attendance --course X --total 32 --min 70 --absent 6   how many more classes you can miss
     kampus courses | assignments | announcements | grades | people | messages | calendar | forums
     kampus files [list | download <id>... | read <id> --pages 3-5]
     kampus links | search "question" | sync [--material] | ocr
@@ -33,7 +34,7 @@ from importlib import resources
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, changes, grading, materials, moodle, moodle_sync, ocr, queries,
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, changes, grading, materials, moodle, moodle_sync, ocr, queries,
                     renewal, schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
@@ -119,6 +120,22 @@ def build_parser() -> argparse.ArgumentParser:
                        help="forget the saved scheme and go back to what the LMS says")
     group.add_argument("--find-scheme", dest="find_scheme", action="store_true",
                        help="look for the grading breakdown in the downloaded syllabus and course policies")
+
+    p = sub.add_parser("attendance", parents=[common], help="how many more classes you can miss (you keep the count)")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--total", dest="total", type=int, help="how many classes the course has in the term")
+    limit = p.add_mutually_exclusive_group()
+    limit.add_argument("--min", dest="min_percent", type=float, help="the minimum attendance, in percent (e.g. 70)")
+    limit.add_argument("--max-absent", dest="max_absent", type=float,
+                       help="or the most you may miss, in percent of the classes (e.g. 40)")
+    p.add_argument("--absent", dest="absent", type=int, help="how many classes you have missed")
+    p.add_argument("--missed", dest="missed", type=int, nargs="?", const=1, default=0,
+                   help="add one missed class (or N) to the count")
+    p.add_argument("--held", dest="held", type=int, help="how many classes have been held so far")
+    p.add_argument("--unrecorded", dest="unrecorded", type=int,
+                   help="classes held whose record you don't know yet (they give the worst case)")
+    p.add_argument("--source", dest="source", help="where the minimum comes from, e.g. 'syllabus, page 2'")
+    p.add_argument("--clear", dest="clear", action="store_true", help="forget this course's count")
 
     p = sub.add_parser("people", parents=[common], help="instructors, TAs and your groups")
     p.add_argument("--course", dest="course")
@@ -330,6 +347,36 @@ def render_scheme_candidates(data) -> str:
         lines += [f"  {f['file_id']}  {f['file']} ({f['course']})" for f in data["not_downloaded"]]
     return "\n".join(lines) or ("No grading breakdown in the downloaded material. Download the syllabus or the "
                                  "course policies first (`kampus files --name syllabus`).")
+
+
+ATTENDANCE_STATUS = {"ok": "✓", "tight": "⚠", "at_limit": "⚠", "over": "❌", "incomplete": "?"}
+
+
+def render_attendance(rows) -> str:
+    if not rows:
+        return ("No attendance counts yet. Start one: kampus attendance --course X --total 32 --min 70 --absent 0")
+    blocks = []
+    for r in rows:
+        head = f"{ATTENDANCE_STATUS[r['status']]} {r['course']}"
+        if r["status"] == "incomplete":
+            blocks.append(f"{head}\n  {r['note']}")
+            continue
+        lines = [head, f"  Missed {r['absent']} of the {r['allowed_absences']} you may miss "
+                       f"(attend at least {r['must_attend']} of {r['total']}, {_pts(r['min_percent'])} %)."]
+        if r["status"] == "over":
+            lines.append("  You are past the limit: talk to your instructor now.")
+        elif r["unrecorded"]:
+            lines.append(f"  You can still miss {r['can_still_miss']}; {r['can_still_miss_worst']} if the "
+                         f"{r['unrecorded']} class(es) not on record count as absences.")
+        else:
+            lines.append(f"  You can still miss {r['can_still_miss']}.")
+        if r.get("classes_left") is not None:
+            lines.append(f"  {r['classes_left']} class(es) left"
+                         + (f"; {_pts(r['attendance_so_far'])} % attended so far." if "attendance_so_far" in r else "."))
+        if r["source"]:
+            lines.append(f"  Minimum from: {r['source']}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def render_people(rows) -> str:
@@ -815,7 +862,7 @@ def run(args, campus: Campus) -> int:
         _out(data, as_json, render_ocr)
         return 0
 
-    if cmd != "search" and not (cmd == "files" and args.action == "read"):
+    if cmd not in ("search", "attendance") and not (cmd == "files" and args.action == "read"):
         _refresh(campus, args)
     conn = campus.conn
     ids = queries.course_ids(conn, getattr(args, "course", None))
@@ -833,6 +880,8 @@ def run(args, campus: Campus) -> int:
         _out(queries.grades(conn, ids), as_json, render_grades)
     elif cmd == "standing":
         return standing(args, campus, ids)
+    elif cmd == "attendance":
+        return attendance_command(args, campus, ids)
     elif cmd == "people":
         _out(queries.people(conn, ids), as_json, render_people)
     elif cmd == "messages":
@@ -892,6 +941,26 @@ def standing(args, campus: Campus, ids: list[int] | None) -> int:
             raise UsageError(str(exc)) from None
     _out(grading.standing(conn, ids, campus.cfg.lms, passing=campus.cfg.passing_grade, target=args.target), as_json,
          render_standing)
+    return 0
+
+
+def attendance_command(args, campus: Campus, ids: list[int] | None) -> int:
+    as_json = getattr(args, "json", False)
+    minimum = 100 - args.max_absent if args.max_absent is not None else args.min_percent
+    changes_asked = any(v is not None for v in (args.total, minimum, args.absent, args.held, args.unrecorded,
+                                                args.source)) or args.missed
+    if args.clear:
+        cleared = attendance.clear(campus.conn, _one_course(ids, "--clear"))
+        _out({"cleared": cleared}, as_json, lambda d: "Forgot that course's count." if cleared else "There was none.")
+        return 0
+    if changes_asked:
+        try:
+            attendance.record(campus.conn, _one_course(ids, "Counting classes"), timefmt.iso(campus.now()),
+                              total=args.total, min_percent=minimum, absent=args.absent, held=args.held,
+                              unrecorded=args.unrecorded, missed=args.missed, source=args.source)
+        except attendance.AttendanceError as exc:
+            raise UsageError(str(exc)) from None
+    _out(attendance.overview(campus.conn, ids), as_json, render_attendance)
     return 0
 
 

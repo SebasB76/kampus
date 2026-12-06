@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, changes, grading, queries, renewal, search
+from kampus import Campus, __version__, attendance, changes, grading, queries, renewal, search
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -53,6 +53,18 @@ def build(campus: Campus) -> Server:
         except grading.SchemeError as exc:
             raise ToolError(str(exc)) from exc
         return grading.standing(campus.conn, found, campus.cfg.lms, passing=campus.cfg.passing_grade)
+
+    def record_attendance(args: dict):
+        found = ids(args) or []
+        if len(found) != 1:
+            raise ToolError("`course` must match exactly one course.")
+        try:
+            attendance.record(campus.conn, found[0], campus.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
+                              **{k: args[k] for k in ("total", "min_percent", "absent", "held", "unrecorded",
+                                                      "missed", "source") if k in args})
+        except attendance.AttendanceError as exc:
+            raise ToolError(str(exc)) from exc
+        return attendance.overview(campus.conn, found)
 
     def sync(args: dict):
         try:
@@ -106,6 +118,19 @@ def build(campus: Campus) -> Server:
              "citing file and page. `standing` then uses it. Only after the student confirmed it.",
              reading(save_scheme, refresh=False),
              {"course": COURSE, "scheme": {"type": "object"}}, ["course", "scheme"]),
+        Tool("attendance", "How many more classes the student can miss in each course where they keep a count "
+             "(no LMS gives a student their absences): allowed absences, missed so far, `can_still_miss` (best "
+             "case) and `can_still_miss_worst` (classes not on record counted as absences), and `status`.",
+             reading(lambda a: attendance.overview(campus.conn, ids(a)), refresh=False), {"course": COURSE}),
+        Tool("record_attendance", "Update, on this computer only, the student's class count for one course: "
+             "`total` classes in the term, `min_percent` to attend, `absent` so far (or `missed` to add some), "
+             "`held` so far, `unrecorded` classes whose record they don't know, `source` of the minimum. Only "
+             "what the student told you.", reading(record_attendance, refresh=False),
+             {"course": COURSE, "total": {"type": "integer", "minimum": 1},
+              "min_percent": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+              "absent": {"type": "integer", "minimum": 0}, "missed": {"type": "integer", "minimum": 1},
+              "held": {"type": "integer", "minimum": 0}, "unrecorded": {"type": "integer", "minimum": 0},
+              "source": {"type": "string"}}, ["course"]),
         Tool("people", "Professors and assistants of each course (email when visible) and the student's groups.",
              reading(lambda a: queries.people(campus.conn, ids(a))), {"course": COURSE}),
         Tool("inbox", "Messages professors and assistants sent to the student's LMS inbox, newest first.",
@@ -143,7 +168,7 @@ def build(campus: Campus) -> Server:
              sync, {"syllabi": {"type": "boolean", "description": "Also download each course's new syllabus"}}),
     ]
     for tool in tools:
-        tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme")
+        tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme", "record_attendance")
     return Server("kampus", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
 
 

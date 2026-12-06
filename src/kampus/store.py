@@ -25,6 +25,8 @@ Tables:
   bibliography   the main and complementary books parsed from each syllabus
   assignment_groups  Canvas's groups of a course's assignments, with the weight each has in the final grade (when
                  the course weighs them: `courses.weighted_groups`) and its drop rules
+  attendance     what the student says about their classes in a course (how many there are, the minimum share to
+                 attend, how many they missed): no LMS tells a student this through what kampus reads
   grading_schemes  how a course is graded when the LMS does not say it (the syllabus does): weighted components,
                  saved by the student with `kampus standing --scheme`
   events         changes detected by a sync (new assignment, grade posted, ...);
@@ -149,6 +151,17 @@ CREATE TABLE IF NOT EXISTS assignment_groups (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
     name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS attendance (
+    course_id INTEGER PRIMARY KEY,
+    total INTEGER,
+    min_percent REAL,
+    absent INTEGER,
+    held INTEGER,
+    unrecorded INTEGER,
+    source TEXT,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS grading_schemes (
