@@ -1,7 +1,8 @@
 """A minimal MCP server, dependency-free, over stdio (newline-delimited JSON-RPC 2.0).
 
-It speaks the handshake plus the tools capability only: initialize, ping, tools/list, tools/call.
-Anything else is "method not found".
+It speaks the handshake plus the tools and prompts capabilities: initialize, ping, tools/list, tools/call,
+prompts/list, prompts/get. Anything else is "method not found". A prompt is a ready-made request the client offers its
+user (Claude Code shows each as a slash command): its text tells the agent which tools to call and what to make.
 """
 
 from __future__ import annotations
@@ -41,12 +42,24 @@ class Tool:
         }
 
 
+@dataclass
+class Prompt:
+    name: str
+    description: str
+    render: Callable[[dict], str]
+    arguments: list[dict] = field(default_factory=list)  # {"name", "description", "required"}
+
+    def schema(self) -> dict:
+        return {"name": self.name, "description": self.description, "arguments": self.arguments}
+
+
 class Server:
     def __init__(self, name: str, version: str, tools: list[Tool], instructions: str = "",
-                 before_call: Callable[[], None] | None = None):
+                 before_call: Callable[[], None] | None = None, prompts: list[Prompt] | None = None):
         self.name = name
         self.version = version
         self.tools = {t.name: t for t in tools}
+        self.prompts = {p.name: p for p in prompts or []}
         self.instructions = instructions
         self.before_call = before_call
 
@@ -68,7 +81,8 @@ class Server:
             asked = params.get("protocolVersion")
             return {
                 "protocolVersion": asked if asked in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[-1],
-                "capabilities": {"tools": {"listChanged": False}},
+                "capabilities": {"tools": {"listChanged": False},
+                                 **({"prompts": {"listChanged": False}} if self.prompts else {})},
                 "serverInfo": {"name": self.name, "version": self.version},
                 **({"instructions": self.instructions} if self.instructions else {}),
             }
@@ -78,6 +92,10 @@ class Server:
             return {"tools": [t.schema() for t in self.tools.values()]}
         if method == "tools/call":
             return self.call(str(params.get("name")), params.get("arguments") or {})
+        if method == "prompts/list" and self.prompts:
+            return {"prompts": [p.schema() for p in self.prompts.values()]}
+        if method == "prompts/get" and self.prompts:
+            return self.prompt(str(params.get("name")), params.get("arguments") or {})
         raise _RpcError(-32601, f"Method not found: {method}")
 
     def call(self, name: str, arguments: dict) -> dict:
@@ -100,6 +118,20 @@ class Server:
             log.error("herramienta %s: %s\n%s", name, exc, traceback.format_exc())
             return _text(f"Internal error in {name}: {type(exc).__name__}: {exc}", error=True)
         return _text(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=1))
+
+    def prompt(self, name: str, arguments: dict) -> dict:
+        prompt = self.prompts.get(name)
+        if prompt is None:
+            raise _RpcError(-32602, f"No prompt named \"{name}\". Available: {', '.join(self.prompts)}.")
+        known = {a["name"] for a in prompt.arguments}
+        unknown = set(arguments) - known
+        missing = [a["name"] for a in prompt.arguments if a.get("required") and not arguments.get(a["name"])]
+        if unknown or missing:
+            raise _RpcError(-32602, f"{name}: " + "; ".join(
+                ([f"unknown arguments {', '.join(sorted(unknown))}"] if unknown else [])
+                + ([f"missing {', '.join(missing)}"] if missing else [])))
+        return {"description": prompt.description,
+                "messages": [{"role": "user", "content": {"type": "text", "text": prompt.render(arguments)}}]}
 
     def reply(self, message: Any) -> dict | list | None:
         """The answer to one JSON-RPC message or batch; None for notifications and responses."""

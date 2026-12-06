@@ -30,6 +30,12 @@ the exam on its day, and nothing after its deadline. The page escapes what the L
 done` takes an assignment off pending and rewrites the page; a second time says it is already done, words that fit
 two assignments ask for the id, and `--undo` puts it back. A sync rewrites the page with what is new, and the MCP
 tools mark and plan alike.
+
+`test_week`: a course's material by week comes from its module names («Semana 3: Derivadas»: the chapter, the class
+video) or, in a course without them, from the term's dates; the assignments due in the week sit beside it. With no
+week asked it is the current one. `--exam` names the next exam and the weeks since the previous one; it is for one
+course, and a range backwards is refused. Over MCP the `week` tool answers alike, and the study guide and cheat sheet
+prompts tell the agent which tools to use.
 """
 
 from __future__ import annotations
@@ -284,3 +290,46 @@ def test_plan(tmp_path):
         assert json.loads(marked["content"][0]["text"])["plan_updated"]
         planned = json.loads(planned["content"][0]["text"])
         assert planned["page"] == str(page) and "Taller 2" not in json.dumps(planned, ensure_ascii=False)
+
+
+def test_week(tmp_path):
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+        now = {c["course_id"]: c for c in s.json("week")}
+        assert {c["current_week"] for c in now.values()} == {5}
+        assert [a["title"] for a in now[101]["weeks"][0]["due"]] == ["Deber 2: Continuidad", "Taller 3: Derivadas"]
+
+        calc = {c["course_id"]: c for c in s.json("week", "--course", "calculo", "--weeks", "1-3")}
+        named, dated = calc[101], calc[103]
+        assert named["basis"] == "names" and dated["basis"] == "dates"
+        w1, w2, w3 = named["weeks"]
+        assert (w1["from"], w1["to"]) == ("2026-08-31", "2026-09-06")
+        assert [f["file_id"] for f in w3["files"]] == [5001] and not w3["files"][0]["downloaded"]
+        assert {(i["kind"], i["title"]) for i in w3["items"]} == {("link", "Video de la clase")}
+        assert not (w2["files"] or w2["items"]) and 5002 in [f["file_id"] for f in w1["files"]]
+        assert [f["file_id"] for f in dated["weeks"][0]["files"]] == [5301], "added in week 1"
+        text = s.run("week", "--course", "calculo", "--week", "3").stdout
+        assert "week 3 (Sep 14 – Sep 20), by the module names" in text and "kampus files download 5001" in text
+
+        exam = s.json("week", "--course", "fisica", "--exam")
+        assert exam["exam"]["title"] == "Examen parcial" and exam["weeks"] == [1, 5] and exam["previous_exam"] is None
+        assert "Lectura 1 - Suma de vectores.pdf" in json.dumps(exam["courses"], ensure_ascii=False)
+        assert "for one course" in s.json("week", "--course", "calculo", "--exam", ok=False)["error"]
+        assert "range like 1-6" in s.json("week", "--weeks", "5-2", ok=False)["error"]
+
+        tool, = mcp(s, 1, ("week", {"course": "fisica", "exam": True}))
+        assert json.loads(tool["content"][0]["text"])["weeks"] == [1, 5]
+        requests = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                    {"jsonrpc": "2.0", "id": 1, "method": "prompts/list"},
+                    {"jsonrpc": "2.0", "id": 2, "method": "prompts/get",
+                     "params": {"name": "study_guide", "arguments": {"course": "calculo", "week": "3"}}},
+                    {"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "exam_cheatsheet"}}]
+        done = subprocess.run([CLI, "mcp"], input="\n".join(map(json.dumps, requests)) + "\n", capture_output=True,
+                              text=True, timeout=60, env={**s.env, "KAMPUS_NOW": at(2)})
+        replies = {r["id"]: r for r in map(json.loads, done.stdout.splitlines())}
+        assert replies[0]["result"]["capabilities"]["prompts"] == {"listChanged": False}
+        assert {p["name"] for p in replies[1]["result"]["prompts"]} == {"study_guide", "exam_cheatsheet"}
+        guide = replies[2]["result"]["messages"][0]["content"]["text"]
+        assert "week 3 of calculo" in guide and 'Call `week` with course "calculo" and week 3' in guide
+        assert "missing course" in replies[3]["error"]["message"]

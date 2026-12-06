@@ -110,8 +110,8 @@ def _urgency(item: dict, now: datetime) -> tuple:
 def first_step(conn: sqlite3.Connection, now: datetime, item: dict) -> str:
     """One concrete thing to do now for this item."""
     if item["kind"] in ("exam", "in_person"):
-        return (f"Find what it covers in the announcements (`kampus announcements --course \"{item['course']}\"`), "
-                "then review that material.")
+        return (f"List what it covers with `kampus week --course \"{item['course']}\" --exam`, check the "
+                "announcements for what the instructor said it takes in, then review that material.")
     if item["kind"] == "event":
         return "Check the event's details in the LMS and put it in your calendar."
     if item["kind"] == "peer_review":
