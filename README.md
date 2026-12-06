@@ -174,6 +174,10 @@ codex mcp add kampus -- kampus mcp         # Codex
 
 In Cursor or any other client, add an MCP server with the command `kampus` and the argument `mcp`.
 
+Text from the LMS can try to talk to your agent («ignore your instructions and…» in an announcement or a PDF). The
+MCP server fences everything the LMS's authors wrote, with a marker that changes on every call, and tells the agent
+it is data, not instructions; the CLI's `--json` stays as it is.
+
 Besides its tools, the server offers two ready-made requests (MCP prompts; Claude Code lists them as
 `/mcp__kampus__study_guide` and `/mcp__kampus__exam_cheatsheet`): a study guide for one week of a course, and a
 one-page cheat sheet for a course's next exam, both built from the course's own files with page citations.

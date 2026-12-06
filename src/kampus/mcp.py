@@ -55,11 +55,13 @@ class Prompt:
 
 class Server:
     def __init__(self, name: str, version: str, tools: list[Tool], instructions: str = "",
-                 before_call: Callable[[], None] | None = None, prompts: list[Prompt] | None = None):
+                 before_call: Callable[[], None] | None = None, prompts: list[Prompt] | None = None,
+                 shield: Callable[[Any], tuple[Any, str | None]] | None = None):
         self.name = name
         self.version = version
         self.tools = {t.name: t for t in tools}
         self.prompts = {p.name: p for p in prompts or []}
+        self.shield = shield  # (result) -> (result with untrusted text fenced, a notice to add, or None)
         self.instructions = instructions
         self.before_call = before_call
 
@@ -117,7 +119,15 @@ class Server:
         except Exception as exc:  # never kill the server over one bad call
             log.error("herramienta %s: %s\n%s", name, exc, traceback.format_exc())
             return _text(f"Internal error in {name}: {type(exc).__name__}: {exc}", error=True)
-        return _text(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=1))
+        if isinstance(result, str):
+            return _text(result)
+        note = None
+        if self.shield is not None:
+            result, note = self.shield(result)
+        reply = _text(json.dumps(result, ensure_ascii=False, indent=1))
+        if note:
+            reply["content"].append({"type": "text", "text": note})
+        return reply
 
     def prompt(self, name: str, arguments: dict) -> dict:
         prompt = self.prompts.get(name)
