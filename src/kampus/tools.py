@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, attendance, changes, grading, queries, renewal, search
+from kampus import Campus, __version__, attendance, changes, grading, planner, queries, renewal, search
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -82,6 +82,14 @@ def build(campus: Campus) -> Server:
                                                        peek=bool(a.get("peek")))),
              {"course": COURSE, "days": {"type": "number", "exclusiveMinimum": 0},
               "peek": {"type": "boolean", "description": "Look without marking these as seen"}}),
+        Tool("radar", "The next `days` (default 14) at a glance: `status` (on_track, behind, overloaded or stuck, "
+             "with one concrete `action`), `most_urgent` with a `first_step`, the next item of each course, "
+             "`clashes` (3+ things within 2 days), every item with its `weight` in the final grade where known, and "
+             "`unconfirmed_dates` that announcements mention with nothing due that day in the LMS (to check, never "
+             "a fact). Lead with the status line.",
+             reading(lambda a: planner.radar(campus.conn, campus.now(), campus.cfg.tz, campus.cfg.lms,
+                                             campus.cfg.passing_grade, ids(a), days=a.get("days", 14))),
+             {"course": COURSE, "days": {"type": "integer", "minimum": 1, "maximum": 60}}),
         Tool("list_courses", "The student's active courses, with current score.",
              reading(lambda a: queries.courses(campus.conn))),
         Tool("pending_assignments", "Assignments not handed in yet, ordered by due date (recently overdue first). "
