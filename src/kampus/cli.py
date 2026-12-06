@@ -7,6 +7,7 @@
     kampus renew [--install | --uninstall]
     kampus logout
     kampus mcp                      MCP server over stdio (Claude Code, Codex, Cursor...)
+    kampus mcp --http               ...or over HTTP at a secret address, for an agent elsewhere (through a tunnel)
     kampus skill                    print the Claude Code skill
 
     kampus brief [--notify] [--install [--at 07:00] | --uninstall]   today at a glance, as a notification too
@@ -98,7 +99,13 @@ def build_parser() -> argparse.ArgumentParser:
     group = p.add_mutually_exclusive_group()
     group.add_argument("--install", dest="install", action="store_true", help="schedule it every 10 minutes")
     group.add_argument("--uninstall", dest="uninstall", action="store_true", help="stop scheduling it")
-    sub.add_parser("mcp", help="MCP server over stdio, to connect your agent")
+    p = sub.add_parser("mcp", help="MCP server over stdio (or HTTP, with --http), to connect your agent")
+    p.add_argument("--http", action="store_true",
+                   help="serve over Streamable HTTP at a secret address instead of stdio")
+    p.add_argument("--host", default="127.0.0.1", help="with --http: the address to listen on (default 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8765, help="with --http: the port (default 8765; 0 picks a free one)")
+    p.add_argument("--new-secret", dest="new_secret", action="store_true",
+                   help="with --http: a new secret address; the old one stops working")
     sub.add_parser("skill", help="print the Claude Code skill")
 
     sub.add_parser("courses", parents=[common], help="active courses")
@@ -1315,7 +1322,14 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING if args.cmd == "mcp" else logging.ERROR, format="%(message)s")
     if args.cmd == "mcp":
         from kampus import tools
-        return tools.serve()
+        if not args.http and (args.new_secret or args.host != "127.0.0.1" or args.port != 8765):
+            print("Error: --host, --port and --new-secret go with --http.", file=sys.stderr)
+            return 1
+        try:
+            return tools.serve(args.http, args.host, args.port, args.new_secret)
+        except ConfigError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
     if args.cmd == "skill":
         sys.stdout.write(resources.files("kampus").joinpath("SKILL.md").read_text(encoding="utf-8"))
         return 0

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import secrets
 import sys
 
 from kampus import (Campus, __version__, attendance, brief, changes, grading, plan, planner, queries, renewal, search,
                     untrusted, week)
 from kampus import store
 from kampus.canvas import CanvasError
-from kampus.config import ConfigError, now_utc
-from kampus.mcp import Prompt, Server, Tool, ToolError
+from kampus.config import ConfigError, load_secret_values, now_utc, update_secret_values
+from kampus.mcp import Prompt, Server, Tool, ToolError, is_loopback
 
 INSTRUCTIONS = """Read-only access to the student's courses at {university}, through its {lms} ("the LMS"). Answer in
 the language the student writes in, and link each item's `url`. `course` filters accept any fragment of a course's name or
@@ -311,9 +312,45 @@ def keep_alive(campus: Campus) -> None:
         print(f"kampus: couldn't renew the token ({exc})", file=sys.stderr)
 
 
-def serve() -> int:
+SECRET_KEY = "KAMPUS_MCP_SECRET"  # beside the token in token.env (0600); `kampus logout` deletes both
+
+
+def http_secret(new: bool = False) -> str:
+    """The secret in the HTTP server's address: the same on every start, so the agent's setting keeps working."""
+    secret = None if new else load_secret_values().get(SECRET_KEY)
+    if not secret:
+        secret = secrets.token_urlsafe(32)
+        update_secret_values({SECRET_KEY: secret})
+    return secret
+
+
+def serve(http: bool = False, host: str = "127.0.0.1", port: int = 8765, new_secret: bool = False) -> int:
     campus = Campus(explicit=True)
     try:
-        return build(campus).serve()
+        server = build(campus)
+        if not http:
+            return server.serve()
+        secret = http_secret(new_secret)
+        try:
+            httpd = server.http_server(host, port, secret)
+        except OSError as exc:
+            print(f"Error: can't listen on {host}:{port} ({exc.strerror or exc}). Try another --port.",
+                  file=sys.stderr)
+            return 1
+        url = f"http://{host}:{httpd.server_address[1]}/mcp/{secret}"
+        print(f"kampus: MCP over HTTP at {url}\n"
+              f"  Claude Code: claude mcp add --transport http kampus {url}\n"
+              "  Anyone with this address reads your courses: keep it private. "
+              "`kampus mcp --http --new-secret` gives a new one.", file=sys.stderr, flush=True)
+        if not is_loopback(host):
+            print(f"  Listening on {host}: anyone who can reach this computer and has the address can use it. A "
+                  "tunnel to 127.0.0.1 (see the README) keeps it off your network.", file=sys.stderr, flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            httpd.server_close()
+        return 0
     finally:
         campus.close()
