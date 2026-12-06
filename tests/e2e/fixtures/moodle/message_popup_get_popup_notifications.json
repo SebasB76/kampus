@@ -1,0 +1,22 @@
+{
+ "notifications": [
+  {
+   "id": 7001,
+   "useridfrom": 9,
+   "useridto": 7,
+   "subject": "Calificación publicada: Deber 1: Límites",
+   "shortenedsubject": "Calificación publicada",
+   "text": "<p>Tu entrega de <b>Deber 1: Límites</b> fue calificada.</p>",
+   "fullmessagehtml": "<p>Tu entrega de <b>Deber 1: Límites</b> fue calificada.</p>",
+   "smallmessage": "Deber 1 calificado",
+   "contexturl": "{{BASE}}/mod/assign/view.php?id=302",
+   "contexturlname": "Deber 1: Límites",
+   "timecreated": 1790517600,
+   "component": "mod_assign",
+   "eventtype": "assign_notification",
+   "read": false,
+   "customdata": "{\"courseid\": 11}"
+  }
+ ],
+ "unreadcount": 1
+}

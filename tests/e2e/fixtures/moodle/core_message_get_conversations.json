@@ -1,0 +1,67 @@
+{
+ "conversations": [
+  {
+   "id": 501,
+   "name": "",
+   "type": 1,
+   "membercount": 2,
+   "isread": true,
+   "members": [
+    {
+     "id": 9,
+     "fullname": "Docente Uno"
+    }
+   ],
+   "messages": [
+    {
+     "id": 9002,
+     "useridfrom": 7,
+     "text": "<p>Gracias, profe.</p>",
+     "timecreated": 1790438400
+    }
+   ]
+  },
+  {
+   "id": 502,
+   "name": "",
+   "type": 1,
+   "membercount": 2,
+   "isread": false,
+   "members": [
+    {
+     "id": 12,
+     "fullname": "Compañero Dos"
+    }
+   ],
+   "messages": [
+    {
+     "id": 9101,
+     "useridfrom": 12,
+     "text": "<p>¿Me pasas el deber?</p>",
+     "timecreated": 1790366400
+    }
+   ]
+  },
+  {
+   "id": 503,
+   "name": "",
+   "type": 1,
+   "membercount": 2,
+   "isread": true,
+   "members": [
+    {
+     "id": 9,
+     "fullname": "Docente Uno"
+    }
+   ],
+   "messages": [
+    {
+     "id": 8001,
+     "useridfrom": 9,
+     "text": "<p>Mensaje del año pasado.</p>",
+     "timecreated": 1740830400
+    }
+   ]
+  }
+ ]
+}

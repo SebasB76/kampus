@@ -4,9 +4,10 @@
 
 1. Nothing answers before `login`. `login --url` recognizes the address as a Moodle on its own, trades the user
    and password for the app's token and keeps only the token: the password is in no file afterwards.
-2. `courses`, `assignments`, `grades`, `announcements`, `calendar`, `forums` and `files` answer with the same JSON keys the
+2. `courses`, `assignments`, `grades`, `announcements`, `calendar`, `forums`, `messages` and `files` answer with the same JSON keys the
    Canvas path gives: ended and hidden courses are left out, an extension moves a due date, a quiz is a pending
-   task, a gradebook column typed in by hand is a grade, a hidden gradebook hides nothing else.
+   task, a gradebook column typed in by hand is a grade, a hidden gradebook hides nothing else; `messages` carries
+   what a course contact wrote (never a classmate's, nor a message older than the term) and the site's notifications.
 3. `archivos bajar` + `buscar` + `archivos leer` work on a downloaded file. A file on another host is refused, and
    one the Moodle redirects to another host is fetched there without the token.
 4. `mcp` answers the handshake and runs tools over stdio.
@@ -35,7 +36,8 @@ READS = {"core_webservice_get_site_info", "core_user_get_users_by_field", "core_
          "core_course_get_courses_by_field", "core_course_get_contents", "core_calendar_get_calendar_events",
          "gradereport_user_get_grade_items", "mod_assign_get_assignments", "mod_assign_get_submission_status",
          "mod_quiz_get_quizzes_by_courses", "mod_quiz_get_user_attempts", "mod_forum_get_forums_by_courses",
-         "mod_forum_get_forum_discussions", "mod_forum_get_discussion_posts"}
+         "mod_forum_get_forum_discussions", "mod_forum_get_discussion_posts", "core_message_get_conversations",
+         "core_message_get_conversation_messages", "message_popup_get_popup_notifications"}
 
 
 def due(days: int) -> str:
@@ -100,6 +102,10 @@ def test_moodle_student_path(tmp_path):
         assert events[0]["location"] == "Aula 204" and events[0]["start"] == due(5)
         forum = s.json("forums")
         assert len(forum) == 1 and forum[0]["participated"] and forum[0]["replies_to_you"] == 1, forum
+        inbox = s.json("messages")
+        assert [(m["kind"], m["author"]) for m in inbox] == [("notification", None), ("message", "Docente Uno")], inbox
+        assert "ejercicio 4" in inbox[1]["text"] and inbox[1]["course"] == "Cálculo de una variable"
+        assert inbox[0]["course"] == "Cálculo de una variable" and inbox[0]["url"].endswith("/mod/assign/view.php?id=302")
         assert s.json("people", "--course", "calculo")[0]["staff"] == [
             {"name": "Docente Uno", "role": "teacher", "email": None}]
 

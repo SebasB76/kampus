@@ -79,7 +79,8 @@ What doesn't work with Moodle yet:
 - **A Moodle that only takes your university account but isn't set up to let the app sign in through the
   browser.** There the address from the second way answers «Plugin not enabled or configured». The official app
   can't sign in to that Moodle either.
-- **Messages, groups and peer reviews.** `kampus messages` comes back empty: Moodle messages don't belong to a course.
+- **Groups and peer reviews.** `kampus messages` does show what your instructors wrote you in Moodle's messaging
+  (never your classmates' messages) and the notifications of the bell, without marking anything as read.
 - **Content that isn't a file.** Pages, books, lessons, SCORM and H5P show up in the course list with their link,
   but `kampus` doesn't download their content. It does download files, folders, attachments of assignments and
   announcements, and course files linked from a text.
