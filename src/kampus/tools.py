@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import sys
 
-from poli import Campus, __version__, queries, renewal, search
-from poli.canvas import CanvasError
-from poli.config import ConfigError, now_utc
-from poli.mcp import Server, Tool, ToolError
+from kampus import Campus, __version__, queries, renewal, search
+from kampus.canvas import CanvasError
+from kampus.config import ConfigError, now_utc
+from kampus.mcp import Server, Tool, ToolError
 
 INSTRUCTIONS = """Read-only access to the student's courses at {university}, through its {lms} ("the LMS"). Answer in
 the language the student writes in, and link each item's `url`. `course` filters accept any fragment of a course's name or
@@ -41,7 +41,7 @@ def build(campus: Campus) -> Server:
         return run
 
     def download(args: dict):
-        from poli.cli import download as fetch
+        from kampus.cli import download as fetch
         return fetch(campus, [int(i) for i in args["file_ids"]])
 
     def sync(args: dict):
@@ -109,14 +109,14 @@ def build(campus: Campus) -> Server:
     ]
     for tool in tools:
         tool.read_only = tool.name not in ("download_files", "sync")
-    return Server("poli", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
+    return Server("kampus", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
 
 
 def keep_alive(campus: Campus) -> None:
     try:
         renewal.maintain(campus.cfg, now_utc(), wait=False)
     except (renewal.RenewalError, ConfigError) as exc:
-        print(f"poli: couldn't renew the token ({exc})", file=sys.stderr)
+        print(f"kampus: couldn't renew the token ({exc})", file=sys.stderr)
 
 
 def serve() -> int:

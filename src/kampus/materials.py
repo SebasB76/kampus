@@ -25,14 +25,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from poli import catalog, extract, ocr, syllabus, timefmt
-from poli.canvas import (
+from kampus import catalog, extract, ocr, syllabus, timefmt
+from kampus.canvas import (
     CanvasClient,
     CanvasError,
     InvalidTokenError,
     ThrottledError,
 )
-from poli.config import MOODLE, CoreConfig
+from kampus.config import MOODLE, CoreConfig
 
 log = logging.getLogger(__name__)
 

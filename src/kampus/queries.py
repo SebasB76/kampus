@@ -9,8 +9,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from poli import extract, ocr, timefmt
-from poli.catalog import (KIND_LABEL, PUBLIC, WHY_LINK_ONLY, assigned_files, fold, html_to_text, is_old,
+from kampus import extract, ocr, timefmt
+from kampus.catalog import (KIND_LABEL, PUBLIC, WHY_LINK_ONLY, assigned_files, fold, html_to_text, is_old,
                                 term_year)
 
 # A grade on something Canvas takes no upload for is the only sign from the LMS that it is done.
@@ -61,7 +61,7 @@ def course_ids(conn: sqlite3.Connection, fragment: str | None) -> list[int] | No
     rows = conn.execute("SELECT id, name, course_code FROM courses WHERE active = 1").fetchall()
     ids = [r["id"] for r in rows if needle in fold(r["name"]) or needle in fold(r["course_code"])]
     if not ids:
-        raise NotFound(f"No course matches \"{fragment}\". Try `poli courses` to see the names.")
+        raise NotFound(f"No course matches \"{fragment}\". Try `kampus courses` to see the names.")
     return ids
 
 
@@ -442,7 +442,7 @@ def file_by_id(conn: sqlite3.Connection, file_id: int) -> dict:
         (file_id,),
     ).fetchone()
     if row is None:
-        raise NotFound(f"Unknown file {file_id}. Try `poli files`.")
+        raise NotFound(f"Unknown file {file_id}. Try `kampus files`.")
     return {**_file(row, assigned_files(conn)), "ocr": ocr_state(conn, row["digest"])}
 
 

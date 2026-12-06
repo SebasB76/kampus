@@ -1,17 +1,17 @@
-"""`poli`: your university's LMS (its Canvas or its Moodle) from the terminal, or as tools for any agent.
+"""`kampus`: your university's LMS (its Canvas or its Moodle) from the terminal, or as tools for any agent.
 
-    poli login                    pick your university and connect your account: a Canvas token, or on Moodle
+    kampus login                    pick your university and connect your account: a Canvas token, or on Moodle
                                   your user and password (--username) or the link its app launch page gives
                                   (--university "name" or --url https://lms.your-university.edu skip the question)
-    poli status                   the token, its renewal, and the last read of the LMS
-    poli renew [--install | --uninstall]
-    poli logout
-    poli mcp                      MCP server over stdio (Claude Code, Codex, Cursor...)
-    poli skill                    print the Claude Code skill
+    kampus status                   the token, its renewal, and the last read of the LMS
+    kampus renew [--install | --uninstall]
+    kampus logout
+    kampus mcp                      MCP server over stdio (Claude Code, Codex, Cursor...)
+    kampus skill                    print the Claude Code skill
 
-    poli courses | assignments | announcements | grades | people | messages | calendar | forums
-    poli files [list | download <id>... | read <id> --pages 3-5]
-    poli links | search "question" | sync [--material] | ocr
+    kampus courses | assignments | announcements | grades | people | messages | calendar | forums
+    kampus files [list | download <id>... | read <id> --pages 3-5]
+    kampus links | search "question" | sync [--material] | ocr
 
 Human-readable by default; `--json` for agents. Reads only: the one write is the renewal
 of the student's own token.
@@ -31,12 +31,12 @@ from importlib import resources
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from poli import (PAUSED_KEY, REFUSED_KEY, Campus, materials, moodle, moodle_sync, ocr, queries, renewal, schedule,
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, materials, moodle, moodle_sync, ocr, queries, renewal, schedule,
                   search, timefmt, universities)
-from poli.canvas import CanvasClient, CanvasError, InvalidTokenError
-from poli.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
+from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
+from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
-from poli.store import connect, delete_meta, set_meta
+from kampus.store import connect, delete_meta, set_meta
 
 ADDRESS = re.compile(r"https?://\S+|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(/\S*)?", re.IGNORECASE)
 MOODLE_BROWSER_STEPS = """{host} signs you in with your university account, so the token comes from your browser:
@@ -64,7 +64,7 @@ def _common() -> argparse.ArgumentParser:
 
 def build_parser() -> argparse.ArgumentParser:
     common = _common()
-    parser = argparse.ArgumentParser(prog="poli", parents=[common],
+    parser = argparse.ArgumentParser(prog="kampus", parents=[common],
                                      description="Your university's LMS (Canvas or Moodle) from the terminal or from your agent.")
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="command")
 
@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("files", parents=[common], help="the course material: list, download, read")
     p.add_argument("action", nargs="?", choices=["list", "download", "read"], default="list")
-    p.add_argument("ids", nargs="*", type=int, help="file ID (from `poli files`)")
+    p.add_argument("ids", nargs="*", type=int, help="file ID (from `kampus files`)")
     p.add_argument("--course", dest="course")
     p.add_argument("--name", dest="name", help="part of the name, module, section or folder (e.g. 'week 3')")
     p.add_argument("--pages", dest="pages", help="for read: a page range, e.g. 3-5")
@@ -304,7 +304,7 @@ def render_downloads(rows) -> str:
 def render_read(data) -> str:
     lines = [f"{data['file']} — {data['course']}", data["url"], ""]
     if not data["content"]:
-        lines.append(f"(no indexed text; download it first with `poli files download {data['id']}`)")
+        lines.append(f"(no indexed text; download it first with `kampus files download {data['id']}`)")
     for page in data["content"]:
         lines.append(f"--- {data['unit']} {page['page']} ---")
         lines.append(page["text"])
@@ -345,13 +345,13 @@ def render_status(data) -> str:
     on_moodle = data["lms"] == MOODLE
     lines = [f"University: {data['university']} ({'Moodle' if on_moodle else 'Canvas'}, {data['url']})"]
     if not data["token_saved"]:
-        return lines[0] + "\nNo token saved. Run `poli login`."
+        return lines[0] + "\nNo token saved. Run `kampus login`."
     if data["chain_cut"]:
-        lines.append("❌ The LMS refused your token. Run `poli login` again." if on_moodle
-                     else "❌ The LMS refused your token. Create a new one and run `poli login`.")
+        lines.append("❌ The LMS refused your token. Run `kampus login` again." if on_moodle
+                     else "❌ The LMS refused your token. Create a new one and run `kampus login`.")
     elif on_moodle:
         lines.append("✓ Token saved: the same one the Moodle app uses. Your university decides how long it lasts; "
-                     "when it stops working, run `poli login` again.")
+                     "when it stops working, run `kampus login` again.")
     elif not data["renews"]:
         lines.append("✓ Token saved. It lasts until the date you chose when you created it; no renewal needed.")
     elif data["server_fixed"]:
@@ -360,9 +360,9 @@ def render_status(data) -> str:
         lines.append(f"✓ Token renewed {timefmt.human(data['renewed_at'], data['tz'])}; "
                      f"it renews after {data['renew_after_minutes']} minutes.")
     else:
-        lines.append("⚠ Token saved, but it has never been renewed yet: run `poli renew`.")
+        lines.append("⚠ Token saved, but it has never been renewed yet: run `kampus renew`.")
     if data["renews"]:
-        lines.append(f"Automatic renewal: {data['schedule'] or 'not installed (`poli renew --install`)'}")
+        lines.append(f"Automatic renewal: {data['schedule'] or 'not installed (`kampus renew --install`)'}")
     lines.append(f"Last read of the LMS: {timefmt.human(data['last_sync'], data['tz']) if data['last_sync'] else 'never'}")
     return "\n".join(lines)
 
@@ -371,7 +371,7 @@ def render_renewal(result: renewal.RenewalResult | None) -> str:
     if result is None:
         return "Another renewal is running right now."
     if result.chain_cut:
-        return "❌ The LMS refused your token: the chain broke. Create a new one and run `poli login`."
+        return "❌ The LMS refused your token: the chain broke. Create a new one and run `kampus login`."
     if result.server_fixed:
         return "✓ The LMS no longer kills tokens early; renewal turned itself off."
     if result.renewal_error:
@@ -426,7 +426,7 @@ def _ask(prompt: str) -> str:
 
 
 def university_at(address: str) -> universities.University:
-    """The university whose campus is at this address: one poli has a pack for, a Moodle (it says so itself to
+    """The university whose campus is at this address: one kampus has a pack for, a Moodle (it says so itself to
     anyone who asks), and otherwise a Canvas."""
     try:
         url = universities.normalize_url(address)
@@ -437,7 +437,7 @@ def university_at(address: str) -> universities.University:
         return universities.University(name=urlsplit(url).netloc, canvas_url=url)
     if found.host != urlsplit(url).netloc:  # the token must go where the student pointed, not where that site says
         raise UsageError(f"That Moodle says its address is {found.canvas_url}. If it's your university's, "
-                         f"run `poli login --url {found.canvas_url}`.")
+                         f"run `kampus login --url {found.canvas_url}`.")
     return found
 
 
@@ -453,7 +453,7 @@ def choose_university(args) -> universities.University | None:
         except ConfigError:
             pass
         if args.stdin:
-            raise UsageError("Tell me your university: `poli login --university \"name\"` or `--url https://…`.")
+            raise UsageError("Tell me your university: `kampus login --university \"name\"` or `--url https://…`.")
         words = _ask("Which university? (its name, or the address of its LMS) ")
     if ADDRESS.fullmatch(words.strip()):
         return university_at(words)
@@ -471,7 +471,7 @@ def choose_university(args) -> universities.University | None:
         raise UsageError(f"\"{words}\" matches several; run it again with `--url`:\n{listing}")
     answer = _ask(f"{listing}\nWhich one? (1-{len(found)}) ")
     if not answer.isdigit() or not 1 <= int(answer) <= len(found):
-        raise UsageError("You didn't pick one; run `poli login` again.")
+        raise UsageError("You didn't pick one; run `kampus login` again.")
     return found[int(answer) - 1]
 
 
@@ -525,9 +525,9 @@ def moodle_login(args, cfg) -> int:
     site = moodle.public_config(cfg.url)
     if site is None:
         raise UsageError(f"{cfg.url} doesn't answer like a Moodle. Pass the address you open in your browser with "
-                         "`poli login --url https://…`.")
+                         "`kampus login --url https://…`.")
     if not site.get("enablemobilewebservice"):
-        raise UsageError(f"{cfg.university} has the Moodle app services turned off, and those are what poli uses "
+        raise UsageError(f"{cfg.university} has the Moodle app services turned off, and those are what kampus uses "
                          "to read the LMS. Only your university's administrators can turn them on.")
     token = _moodle_token(args, cfg, site)
     client = moodle.MoodleClient(cfg.url, token)
@@ -559,7 +559,7 @@ def moodle_login(args, cfg) -> int:
           "timezone": str(cfg.tz), "renewed": False, "renewal_error": None, "courses": courses}, as_json,
          lambda d: f"✓ {cfg.university} (Moodle): token verified and saved in {secrets_path()}.\n"
                    "✓ It's the same token the Moodle app uses. Your university decides how long it lasts; when it "
-                   f"stops working, run `poli login` again.{read}{note}")
+                   f"stops working, run `kampus login` again.{read}{note}")
     return 0
 
 
@@ -572,7 +572,7 @@ def login(args) -> int:
     if cfg.lms == MOODLE:
         return moodle_login(args, cfg)
     if args.username:
-        raise UsageError("`--username` is for Moodle. Canvas uses a token: run `poli login` without it.")
+        raise UsageError("`--username` is for Moodle. Canvas uses a token: run `kampus login` without it.")
     try:
         token = sys.stdin.readline() if args.stdin else getpass.getpass(
             f"Paste your Canvas token ({urlsplit(cfg.canvas_url).netloc} → Account → Settings → "
@@ -595,7 +595,7 @@ def login(args) -> int:
     read = f"\n✓ Read your {courses} courses." if courses is not None else ""
     kept = (render_renewal(result) if renews
             else "✓ It lasts until the date you chose when you created it; when it expires, create another and run "
-                 "`poli login`.")
+                 "`kampus login`.")
     _out({"saved": True, "university": cfg.university, "lms": cfg.lms, "url": cfg.url, "canvas_url": cfg.canvas_url,
           "timezone": str(cfg.tz), "renewed": result.renewed, "renewal_error": result.renewal_error or None, "courses": courses}, as_json,
          lambda d: f"✓ {cfg.university}: token verified and saved in {secrets_path()}.\n{kept}{read}{note}")
@@ -706,14 +706,14 @@ def run(args, campus: Campus) -> int:
             _out(queries.files(conn, ids, args.name), as_json, lambda r: render_files(r, campus.cfg.max_file_mb))
         elif args.action == "read":
             if len(args.ids) != 1:
-                raise UsageError("Usage: poli files read <id> [--pages 3-5]")
+                raise UsageError("Usage: kampus files read <id> [--pages 3-5]")
             first, last = _parse_range(args.pages)
             _out(queries.read_pages(conn, args.ids[0], first, last), as_json, render_read)
         else:
             targets = [{"id": i} for i in args.ids] if args.ids else (
                 queries.files(conn, ids, args.name) if (args.course or args.name) else [])
             if not targets:
-                raise UsageError("Usage: poli files download <id>...  or  poli files download --course X --name Y")
+                raise UsageError("Usage: kampus files download <id>...  or  kampus files download --course X --name Y")
             results = download(campus, [f["id"] for f in targets])
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
@@ -741,10 +741,10 @@ def main(argv: list[str] | None = None) -> int:
     # a retry or a hidden course is not the student's business; the MCP server keeps them on stderr
     logging.basicConfig(level=logging.WARNING if args.cmd == "mcp" else logging.ERROR, format="%(message)s")
     if args.cmd == "mcp":
-        from poli import tools
+        from kampus import tools
         return tools.serve()
     if args.cmd == "skill":
-        sys.stdout.write(resources.files("poli").joinpath("SKILL.md").read_text(encoding="utf-8"))
+        sys.stdout.write(resources.files("kampus").joinpath("SKILL.md").read_text(encoding="utf-8"))
         return 0
     campus = None
     try:

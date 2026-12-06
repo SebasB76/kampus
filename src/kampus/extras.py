@@ -10,10 +10,10 @@ import json
 import logging
 from datetime import timedelta
 
-from poli import timefmt
-from poli.canvas import CanvasError, InvalidTokenError, ThrottledError
-from poli.catalog import html_to_text
-from poli.store import get_meta, set_meta
+from kampus import timefmt
+from kampus.canvas import CanvasError, InvalidTokenError, ThrottledError
+from kampus.catalog import html_to_text
+from kampus.store import get_meta, set_meta
 
 log = logging.getLogger(__name__)
 

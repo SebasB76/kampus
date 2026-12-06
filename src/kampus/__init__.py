@@ -1,6 +1,6 @@
 """A student's university LMS (its Canvas or its Moodle) for any agent: a CLI and an MCP server."""
 
-from poli.core import (CATALOG_BUDGET, PAUSED_KEY, REFUSED_KEY, Campus, CanvasClient, CoreConfig, load_config,
+from kampus.core import (CATALOG_BUDGET, PAUSED_KEY, REFUSED_KEY, Campus, CanvasClient, CoreConfig, load_config,
                              token_fingerprint)
 
 __version__ = "0.1.0"

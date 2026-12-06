@@ -8,7 +8,7 @@ marks anything as read or seen (`mod_forum_view_forum_discussion` does that, and
 The token is the student's own, the one the Moodle app would hold. It travels in the POST body, never in a
 URL, and only to the university's host: redirects are not followed with it.
 
-No token is needed for `public_config`, which is how `poli login --url` tells a Moodle from a Canvas, nor
+No token is needed for `public_config`, which is how `kampus login --url` tells a Moodle from a Canvas, nor
 for the two ways to get one: `request_token` (username and password, exchanged once and never kept)
 and `pasted_token` (what the browser hands over after an SSO login, through Moodle's app launch page).
 """
@@ -27,7 +27,7 @@ from urllib.parse import urlencode, urljoin, urlsplit
 
 import requests
 
-from poli.canvas import MAX_RETRIES, USER_AGENT, CanvasError, InvalidTokenError, ThrottledError
+from kampus.canvas import MAX_RETRIES, USER_AGENT, CanvasError, InvalidTokenError, ThrottledError
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +151,7 @@ class MoodleClient:
             if resp.status_code >= 400:
                 raise CanvasError(f"Moodle answered {resp.status_code} for {urlsplit(url).path}", resp.status_code)
             if resp.status_code >= 300:
-                raise CanvasError(f"Moodle redirects {urlsplit(url).path} elsewhere; run `poli login` with "
+                raise CanvasError(f"Moodle redirects {urlsplit(url).path} elsewhere; run `kampus login` with "
                                   "the address you open in your browser.", resp.status_code)
             return resp
         if resp.status_code == 429:
@@ -203,7 +203,7 @@ def _error(answer: dict, what: str) -> CanvasError:
     code = str(answer.get("errorcode") or "")
     message = str(answer.get("message") or answer.get("error") or code)
     if code == "invalidtoken" or code == "accessexception" and "token" in message.lower():
-        return InvalidTokenError("The Moodle token is invalid or expired. Run `poli login`.", 401)
+        return InvalidTokenError("The Moodle token is invalid or expired. Run `kampus login`.", 401)
     if code == "sitemaintenance":
         return CanvasError("Moodle is under maintenance; try again later.", 503)
     hidden = code in HIDDEN_CODES or code.startswith("nopermission")
@@ -261,7 +261,7 @@ def request_token(base_url: str, username: str, password: str) -> str:
     code = answer.get("errorcode") if isinstance(answer, dict) else None
     if code == "invalidlogin":
         raise CanvasError("Moodle didn't accept that username and password. If you sign in with Google, Microsoft or "
-                          "your university account, run `poli login` without `--username`.")
+                          "your university account, run `kampus login` without `--username`.")
     reason = (answer.get("error") if isinstance(answer, dict) else None) or "it gave no token"
     raise CanvasError(f"Moodle didn't hand over the token: {reason}")
 

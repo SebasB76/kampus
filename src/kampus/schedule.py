@@ -1,7 +1,7 @@
-"""Run `poli renew` every 10 minutes: a systemd user timer on Linux, a LaunchAgent on macOS.
+"""Run `kampus renew` every 10 minutes: a systemd user timer on Linux, a LaunchAgent on macOS.
 
 Only for a university whose Canvas kills tokens early (`cfg.token_lifetime`): a computer asleep or off for longer
-than that lifetime cuts the chain, and the next `poli login` starts a new one.
+than that lifetime cuts the chain, and the next `kampus login` starts a new one.
 """
 
 from __future__ import annotations
@@ -13,17 +13,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-NAME = "poli-renew"
-LABEL = "dev.poli.renew"
+NAME = "kampus-renew"
+LABEL = "dev.kampus.renew"
 EVERY_SECONDS = 600
 
 
 def _command() -> list[str]:
     # uvx runs from a cache folder that `uv cache clean` deletes: the timer needs an installed command
-    exe = shutil.which("poli")
+    exe = shutil.which("kampus")
     if exe is None or "/.cache/uv/" in exe or "/uv/archive" in exe:
-        raise RuntimeError("To renew on its own, install the command with `uv tool install poli` "
-                           "(or `pipx install poli`) and run `poli renew --install` again.")
+        raise RuntimeError("To renew on its own, install the command with `uv tool install kampus` "
+                           "(or `pipx install kampus`) and run `kampus renew --install` again.")
     return [exe, "renew"]
 
 
@@ -57,10 +57,10 @@ def install() -> str:
             folder = _systemd_dir()
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{NAME}.service").write_text(
-                f"[Unit]\nDescription=Renew poli's Canvas token\n\n"
+                f"[Unit]\nDescription=Renew kampus's Canvas token\n\n"
                 f"[Service]\nType=oneshot\nExecStart={' '.join(command)}\n", encoding="utf-8")
             (folder / f"{NAME}.timer").write_text(
-                f"[Unit]\nDescription=Renew poli's Canvas token every 10 minutes\n\n"
+                f"[Unit]\nDescription=Renew kampus's Canvas token every 10 minutes\n\n"
                 f"[Timer]\nOnActiveSec=1min\nOnBootSec=1min\nOnUnitActiveSec={EVERY_SECONDS}s\n\n"
                 f"[Install]\nWantedBy=timers.target\n", encoding="utf-8")
             _run("systemctl", "--user", "daemon-reload")
@@ -69,7 +69,7 @@ def install() -> str:
     except (OSError, subprocess.CalledProcessError) as exc:
         detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else exc
         return f"⚠ Couldn't install the automatic renewal: {detail}"
-    return ("⚠ I don't know how to schedule tasks on this system. Schedule `poli renew` every 10 minutes "
+    return ("⚠ I don't know how to schedule tasks on this system. Schedule `kampus renew` every 10 minutes "
             "with whatever task scheduler you have.")
 
 

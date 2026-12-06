@@ -1,4 +1,4 @@
-"""The student's path through the installed `poli` command, against a local Canvas (fake_canvas.py).
+"""The student's path through the installed `kampus` command, against a local Canvas (fake_canvas.py).
 
 `test_student_path`, at a university whose Canvas kills tokens after an hour (ESPOL's):
 
@@ -11,7 +11,7 @@
    revives it; `logout` deletes the chain's tokens from the LMS and the token file.
 Canvas only ever sees GETs, plus the token endpoints.
 
-`test_any_university`, at a university poli has no pack for: nothing answers before `login`; `login --university`
+`test_any_university`, at a university kampus has no pack for: nothing answers before `login`; `login --university`
 finds its Canvas in the school directory (and lists the matches when the words fit several), keeps the hand-made
 token as it is, takes the time zone from the student's Canvas profile and creates no token; reads and the MCP
 server work, `renew` has nothing to do, and `logout` revokes that one token.
@@ -28,7 +28,7 @@ from pathlib import Path
 
 from fake_canvas import FakeCanvas
 
-CLI = str(Path(sys.executable).parent / "poli")
+CLI = str(Path(sys.executable).parent / "kampus")
 T0 = datetime.fromisoformat("2026-09-28T06:30:00-05:00")
 MANUAL = "7~manual-e2e-token-xxxxxxxxxxxxxxxx"
 
@@ -45,12 +45,12 @@ class Student:
             (self.home / "config.toml").write_text(
                 f'[canvas]\nurl = "{canvas.base}"\ntoken_lifetime_minutes = {token_lifetime_minutes}\n'
                 '[general]\ntimezone = "America/Guayaquil"\n', encoding="utf-8")
-        self.env = {**os.environ, "POLI_HOME": str(self.home), "POLI_DATA": str(tmp / "data"),
-                    "POLI_DIRECTORY": canvas.base}
+        self.env = {**os.environ, "KAMPUS_HOME": str(self.home), "KAMPUS_DATA": str(tmp / "data"),
+                    "KAMPUS_DIRECTORY": canvas.base}
 
     def run(self, *args: str, minutes: int = 0, stdin: str = "", ok: bool = True) -> subprocess.CompletedProcess:
         done = subprocess.run([CLI, *args], input=stdin, capture_output=True, text=True, timeout=120,
-                              env={**self.env, "POLI_NOW": at(minutes)})
+                              env={**self.env, "KAMPUS_NOW": at(minutes)})
         assert (done.returncode == 0) == ok, f"{args}: {done.returncode}\n{done.stdout}\n{done.stderr}"
         return done
 
@@ -100,7 +100,7 @@ def test_student_path(tmp_path):
         assert s.json("assignments", "--refresh", minutes=95)
 
         mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, env={**s.env, "POLI_NOW": at(96)})
+                               text=True, env={**s.env, "KAMPUS_NOW": at(96)})
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
@@ -110,7 +110,7 @@ def test_student_path(tmp_path):
                      "params": {"name": "search_material", "arguments": {"query": "derivadas"}}}]
         out, err = mcp.communicate("\n".join(json.dumps(r) for r in requests) + "\n", timeout=120)
         replies = {r["id"]: r for r in map(json.loads, out.splitlines())}
-        assert replies[1]["result"]["serverInfo"]["name"] == "poli"
+        assert replies[1]["result"]["serverInfo"]["name"] == "kampus"
         names = {t["name"] for t in replies[2]["result"]["tools"]}
         assert {"pending_assignments", "grades", "download_files", "search_material", "read_file"} <= names
         call = replies[3]["result"]
@@ -122,7 +122,7 @@ def test_student_path(tmp_path):
         assert s.json("renew", minutes=200, ok=False)["chain_cut"]
         assert s.json("status", minutes=200)["chain_cut"]
         stale = s.run("assignments", minutes=200)
-        assert "poli login" in stale.stderr, "the saved copy answers, and the student learns what to do"
+        assert "kampus login" in stale.stderr, "the saved copy answers, and the student learns what to do"
 
         canvas.mint("7~second-manual-xxxxxxxxxxxxxxxx")
         s.run("login", "--stdin", "--no-schedule", minutes=210, stdin="7~second-manual-xxxxxxxxxxxxxxxx\n")
@@ -140,7 +140,7 @@ def test_student_path(tmp_path):
 def test_any_university(tmp_path):
     with FakeCanvas(MANUAL) as canvas:
         s = Student(tmp_path, canvas)
-        assert "poli login" in s.run("assignments", ok=False).stderr
+        assert "kampus login" in s.run("assignments", ok=False).stderr
 
         several = s.run("login", "--university", "universidad", "--stdin", stdin=MANUAL + "\n", ok=False)
         assert "Universidad de Ejemplo" in several.stderr and "Universidad del Norte" in several.stderr
@@ -161,7 +161,7 @@ def test_any_university(tmp_path):
         assert s.json("assignments", "--refresh", minutes=300) and s.token() == MANUAL
 
         mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, env={**s.env, "POLI_NOW": at(301)})
+                               text=True, env={**s.env, "KAMPUS_NOW": at(301)})
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
