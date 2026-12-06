@@ -16,7 +16,11 @@ How Moodle's things land in the store:
   calendar_events  events a professor put in a course's calendar (an activity's own deadline is its assignment)
   course_staff   the course contacts
 
-Not read: the inbox (Moodle's messages belong to no course), groups and peer reviews.
+  inbox_messages what the course contacts wrote to the student in Moodle's messaging (a classmate's never), under the
+                 course when the author teaches only one of the student's courses, under none (0) otherwise
+  notifications  what the site's bell shows: a grade, a forum post, a deadline
+
+Not read: groups and peer reviews.
 
 Moodle answers "whether I handed this in" one assignment at a time, so that is asked only while it can still
 change: not for what the gradebook already shows graded, nor once the hand-in window closed a month ago.
@@ -85,7 +89,9 @@ class MoodleSyncer(_Syncer):
                 ("discussions", "forums", self.discussions))
 
     def account(self, courses: list[dict]) -> None:
-        extras.read_all(self, courses, (("calendar", lambda s, found, quiet: self.calendar(found, quiet)),))
+        extras.read_all(self, courses, (("calendar", lambda s, found, quiet: self.calendar(found, quiet)),
+                                        ("inbox", lambda s, found, quiet: self.inbox(found, quiet)),
+                                        ("notifications", lambda s, found, quiet: self.notifications(found, quiet))))
 
     def batch(self, function: str, params: dict):
         """One read that answers for every course. A failure is kept too, so each course reports it as its own."""
@@ -537,6 +543,79 @@ class MoodleSyncer(_Syncer):
             seen.append(row["id"])
             extras.store_event(self, course, row, quiet)
         extras.drop_events(self, timefmt.iso(start), seen)
+
+
+    # -- messages and notifications ----------------------------------------------------------------
+
+    def inbox(self, courses: list[dict], quiet: bool) -> None:
+        """What the course contacts wrote to the student. Conversations come newest first: past the first one
+        unchanged since the last read, or too old, nothing is new. Reading them marks nothing as read."""
+        by_id = {c["id"]: c for c in courses}
+        teaches: dict[int, set[int]] = {}
+        for r in self.conn.execute("SELECT course_id, user_id FROM course_staff"):
+            if r["course_id"] in by_id:
+                teaches.setdefault(r["user_id"], set()).add(r["course_id"])
+        since = timefmt.iso(self.now - extras.INBOX_SINCE)
+        found = self.client.call("core_message_get_conversations", {"userid": self.me, "limitnum": extras.INBOX_PAGE})
+        for c in found.get("conversations") or []:
+            last = stamp(max((m.get("timecreated") or 0 for m in c.get("messages") or []), default=0))
+            prev = self.conn.execute("SELECT last_message_at FROM inbox_threads WHERE id = ?", (c["id"],)).fetchone()
+            if prev is not None and prev["last_message_at"] == last or (last or "") < since:
+                break
+            if any(m.get("id") in teaches for m in c.get("members") or []):
+                self._conversation(c, teaches, by_id, quiet)
+            self.conn.execute("INSERT OR REPLACE INTO inbox_threads(id, last_message_at) VALUES (?, ?)", (c["id"], last))
+
+    def _conversation(self, c: dict, teaches: dict, by_id: dict, quiet: bool) -> None:
+        full = self.client.call("core_message_get_conversation_messages",
+                                {"currentuserid": self.me, "convid": c["id"], "limitnum": 50, "newest": 1})
+        names = {m.get("id"): plain(m.get("fullname")) for m in full.get("members") or []}
+        for m in reversed(full.get("messages") or []):  # newest first
+            author = m.get("useridfrom")
+            if author not in teaches or self.conn.execute("SELECT 1 FROM inbox_messages WHERE id = ?",
+                                                          (m["id"],)).fetchone():
+                continue
+            course_id = next(iter(teaches[author])) if len(teaches[author]) == 1 else 0
+            row = {"id": m["id"], "conversation_id": c["id"], "course_id": course_id,
+                   "subject": plain(c.get("name")) or None, "author": names.get(author),
+                   "body": html_to_text(m.get("text")).strip(), "created_at": stamp(m.get("timecreated")),
+                   "attachments": "[]"}
+            self.conn.execute(
+                """INSERT INTO inbox_messages(id, conversation_id, course_id, subject, author, body, created_at,
+                     attachments)
+                   VALUES (:id, :conversation_id, :course_id, :subject, :author, :body, :created_at, :attachments)""",
+                row)
+            course = by_id.get(course_id) or {"id": None, "name": None}
+            if not quiet:
+                _record_message(self, course, row, f"{self.url}/message/index.php?convid={c['id']}")
+
+    def notifications(self, courses: list[dict], quiet: bool) -> None:
+        """The site's notifications (the bell), newest first; reading them marks none as read."""
+        known = {c["id"] for c in courses}
+        found = self.client.call("message_popup_get_popup_notifications",
+                                 {"useridto": self.me, "newestfirst": 1, "limit": extras.INBOX_PAGE, "offset": 0})
+        for n in found.get("notifications") or []:
+            try:
+                custom = json.loads(n.get("customdata") or "{}")
+            except ValueError:
+                custom = {}
+            course_id = custom.get("courseid") if isinstance(custom, dict) else None
+            url = n.get("contexturl") or ""
+            self.conn.execute(
+                """INSERT INTO notifications(id, course_id, subject, text, url, component, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING""",
+                (n["id"], course_id if course_id in known else None, plain(n.get("subject")) or None,
+                 html_to_text(n.get("fullmessagehtml") or n.get("text") or n.get("smallmessage")).strip() or None,
+                 url if urlsplit(url).netloc == self.host else None, n.get("component"), stamp(n.get("timecreated"))))
+
+
+def _record_message(s, course: dict, row: dict, url: str) -> None:
+    """A new_message event, under its course when it has one."""
+    payload = {"course": course["name"], "course_id": course["id"], "subject": row["subject"], "author": row["author"],
+               "text": row["body"][:1500], "attachments": [], "url": url}
+    s.conn.execute("INSERT INTO events(kind, course_id, ref_id, payload, created_at) VALUES (?, ?, ?, ?, ?)",
+                   ("new_message", course["id"], row["id"], json.dumps(payload, ensure_ascii=False), s.now_iso))
+    s.events += 1
 
 
 def _same_number(shown: str, score: float) -> bool:

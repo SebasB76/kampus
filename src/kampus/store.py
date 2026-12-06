@@ -31,6 +31,8 @@ Tables:
   assignment_delivery
                  how the student says an assignment is handed in, when the LMS and its instructions read
                  otherwise (queries.delivery): it wins over both
+  notifications  Moodle only: what the site notified the student of (a grade, a forum post, a deadline), as its
+                 bell shows it; read without marking anything as read
   chunks         full-text index (FTS5) of downloaded course material, one row per page
   ocr_pages      the PDF pages that are only an image, by the SHA-256 of their file (`files.digest`), with
                  the text OCR read from them; NULL text: not read yet. Keyed by content, so a copy of
@@ -263,6 +265,16 @@ CREATE TABLE IF NOT EXISTS inbox_messages (
     body TEXT,
     created_at TEXT,
     attachments TEXT
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY,
+    course_id INTEGER,
+    subject TEXT,
+    text TEXT,
+    url TEXT,
+    component TEXT,
+    created_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS student_groups (

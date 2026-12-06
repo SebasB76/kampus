@@ -50,8 +50,10 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
 - `assignments` lists Assignment activities and quizzes; `grades` also carries every graded gradebook column (an
   exam the instructor typed in). A course's `current_score` is its total in the course's own scale, and
   `current_grade` adds the maximum (`"87/110"`): it is not a percentage.
-- `messages` and the groups in `people` are always empty. Pages, books, lessons and SCORM appear in the course
-  outline with their `url`, but only files download.
+- `messages` carries what the course contacts wrote to the user in Moodle's messaging (`kind: "message"`; `course`
+  is null when the author teaches several of the user's courses) and the site's notifications (`kind:
+  "notification"`, with their `url`). Classmates' messages are never read in. The groups in `people` are always
+  empty. Pages, books, lessons and SCORM appear in the course outline with their `url`, but only files download.
 - `delivery: "canvas_submission"` means "handed in on the LMS", whichever LMS it is.
 
 ## Limits

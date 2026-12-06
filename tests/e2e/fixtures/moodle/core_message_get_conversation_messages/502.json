@@ -1,0 +1,21 @@
+{
+ "id": 502,
+ "members": [
+  {
+   "id": 7,
+   "fullname": "Estudiante Moodle"
+  },
+  {
+   "id": 12,
+   "fullname": "Compañero Dos"
+  }
+ ],
+ "messages": [
+  {
+   "id": 9101,
+   "useridfrom": 12,
+   "text": "<p>¿Me pasas el deber?</p>",
+   "timecreated": 1790366400
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "id": 501,
+ "members": [
+  {
+   "id": 7,
+   "fullname": "Estudiante Moodle"
+  },
+  {
+   "id": 9,
+   "fullname": "Docente Uno"
+  }
+ ],
+ "messages": [
+  {
+   "id": 9002,
+   "useridfrom": 7,
+   "text": "<p>Gracias, profe.</p>",
+   "timecreated": 1790438400
+  },
+  {
+   "id": 9001,
+   "useridfrom": 9,
+   "text": "<p>Hola, revisé tu deber 1: corrige el ejercicio 4 y vuelve a subirlo.</p>",
+   "timecreated": 1790434800
+  }
+ ]
+}

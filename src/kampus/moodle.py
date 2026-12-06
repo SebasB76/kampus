@@ -51,6 +51,9 @@ READ_FUNCTIONS = frozenset({
     "mod_forum_get_forums_by_courses",
     "mod_forum_get_forum_discussions",
     "mod_forum_get_discussion_posts",
+    "core_message_get_conversations",
+    "core_message_get_conversation_messages",
+    "message_popup_get_popup_notifications",
 })
 
 # What Moodle answers when this student may not see something: a hidden gradebook, a course they left.

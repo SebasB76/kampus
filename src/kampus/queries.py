@@ -482,13 +482,21 @@ def people(conn: sqlite3.Connection, ids: list[int] | None = None) -> list[dict]
 
 
 def inbox(conn: sqlite3.Connection, ids: list[int] | None = None, limit: int = 10) -> list[dict]:
-    """The professors' and assistants' inbox messages, newest first."""
+    """The professors' and assistants' inbox messages and, on Moodle, the site's notifications, newest first.
+    `kind` tells them apart; `course` is null for a message from someone who teaches several of the courses."""
     extra, params = _course_filter(ids, "m.course_id")
     rows = conn.execute(
-        f"""SELECT m.*, c.name AS course_name FROM inbox_messages m JOIN courses c ON c.id = m.course_id
+        f"""SELECT m.*, c.name AS course_name FROM inbox_messages m LEFT JOIN courses c ON c.id = m.course_id
             WHERE 1 = 1{extra} ORDER BY m.created_at DESC LIMIT ?""", (*params, limit)).fetchall()
-    return [{"course": r["course_name"], "subject": r["subject"], "author": r["author"], "at": r["created_at"],
-             "text": r["body"], "files": json.loads(r["attachments"] or "[]")} for r in rows]
+    found = [{"kind": "message", "course": r["course_name"], "subject": r["subject"], "author": r["author"],
+              "at": r["created_at"], "text": r["body"], "files": json.loads(r["attachments"] or "[]")} for r in rows]
+    extra, params = _course_filter(ids, "n.course_id")
+    notes = conn.execute(
+        f"""SELECT n.*, c.name AS course_name FROM notifications n LEFT JOIN courses c ON c.id = n.course_id
+            WHERE 1 = 1{extra} ORDER BY n.created_at DESC LIMIT ?""", (*params, limit)).fetchall()
+    found += [{"kind": "notification", "course": r["course_name"], "subject": r["subject"], "author": None,
+               "at": r["created_at"], "text": r["text"], "files": [], "url": r["url"]} for r in notes]
+    return sorted(found, key=lambda m: m["at"] or "", reverse=True)[:limit]
 
 
 def calendar(conn: sqlite3.Connection, now: datetime, ids: list[int] | None = None, days: int = 30) -> dict:

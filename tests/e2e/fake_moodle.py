@@ -32,7 +32,7 @@ SESSION = "sesion-de-navegador-e2e"
 LOGIN_FORM, LOGIN_BROWSER = 1, 2
 STORED = {"guia-de-estudio.pdf": "taller-2-especificacion.pdf"}  # served name → file under fixtures/files
 IN_REPOSITORY = "lectura-repositorio.pdf"
-ARGUMENT = ("courseid", "assignid", "forumid", "discussionid", "quizid")
+ARGUMENT = ("courseid", "assignid", "forumid", "discussionid", "quizid", "convid")
 EMPTY = {"mod_assign_get_submission_status": {"lastattempt": {"submissionsenabled": True, "graded": False},
                                               "warnings": []},
          "mod_forum_get_forum_discussions": {"discussions": [], "warnings": []},

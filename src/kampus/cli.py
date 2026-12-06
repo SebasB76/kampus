@@ -274,9 +274,15 @@ def render_people(rows) -> str:
 def render_inbox(rows, campus: Campus) -> str:
     if not rows:
         return "No messages from instructors."
-    return "\n\n".join(
-        f"• {timefmt.human(m['at'], campus.cfg.tz)} — {m['course']}: {m['subject'] or '(no subject)'} ({m['author']})\n"
-        f"  {m['text']}" + "".join(f"\n  📎 {f['name']}" for f in m["files"]) for m in rows)
+    blocks = []
+    for m in rows:
+        where = f"{m['course']}: " if m["course"] else ""
+        who = f" ({m['author']})" if m["author"] else ""
+        icon = "🔔" if m["kind"] == "notification" else "•"
+        blocks.append(f"{icon} {timefmt.human(m['at'], campus.cfg.tz)} — {where}{m['subject'] or '(no subject)'}{who}\n"
+                      f"  {m['text'] or ''}" + "".join(f"\n  📎 {f['name']}" for f in m["files"])
+                      + (f"\n  {m['url']}" if m.get("url") else ""))
+    return "\n\n".join(blocks)
 
 
 def render_calendar(data, campus: Campus) -> str:
