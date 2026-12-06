@@ -11,6 +11,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 
 | Need | Command |
 |---|---|
+| What changed since the user last asked (due dates moved, grades, announcements, files) | `kampus changes --json` (`--days 3`, `--peek`) |
 | Active courses | `kampus courses --json` |
 | Pending work, by due date | `kampus assignments --json` (`--days 7`, `--course calculus`) |
 | Announcements | `kampus announcements --json` (`--course physics -n 5`) |
@@ -32,6 +33,9 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
 
 ## Workflows
 
+- **"Anything new?"**: `kampus changes --json`. It answers what changed since the last time the user (or you) asked,
+  and remembers that look: pass `--peek` to look without using it up, or `--days N` for a window.
+  `due_changed` carries `previous_due_at` and `due_at`; `grade_changed` carries `previous_score`.
 - **"What do I have due this week?"**: `kampus assignments --days 7 --json`; order by `due`, weigh `points`,
   flag `late` and `offline_only`, and link each `url`.
 - **"Grab the week 3 PDF from Calculus and explain exercise 4"**:

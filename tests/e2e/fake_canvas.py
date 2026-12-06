@@ -3,6 +3,7 @@ personal-token creation and deletion (no listing: ESPOL's
 Canvas answers 404 to it), the public school directory the mobile app searches (it lists two schools,
 this Canvas under two hosts), `Link` pagination (2 items per page, so the client must follow it),
 `X-Rate-Limit-Remaining`, one 429 to exercise the backoff, and file downloads. Any other write answers 405.
+`state` moves the courses forward in time: state2 and state3 overlay state1 one file at a time.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ class FakeCanvas:
         self.deleted: set[int] = set()
         self.next_id = 2
         self.throttled = False
+        self.state = "state1"  # what the courses look like now: a later state overlays state1 file by file
         self.writes: list[tuple[str, str]] = []  # every request that was not a GET
 
     def __enter__(self):
@@ -66,8 +68,10 @@ class FakeCanvas:
                 "visible_token": token if fresh else f"{token[:5]}..."}
 
     def load(self, api_path: str):
-        path = FIXTURES / "canvas" / "state1" / (api_path.strip("/") + ".json")
-        if not path.is_file():
+        name = api_path.strip("/") + ".json"
+        path = next((p for p in (FIXTURES / "canvas" / self.state / name, FIXTURES / "canvas" / "state1" / name)
+                     if p.is_file()), None)
+        if path is None:
             return None
         return json.loads(path.read_text(encoding="utf-8").replace("{{BASE}}", self.base)
                           .replace("{{WEB}}", "http://web.invalid"))

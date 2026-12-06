@@ -133,6 +133,7 @@ To add yours, copy one of those files with your university's name and open a pul
 ## Use it
 
 ```bash
+kampus changes                         # what changed since you last asked: due dates moved, grades, files…
 kampus assignments --days 7            # what's due this week
 kampus announcements --course calculus # announcements of one course
 kampus grades

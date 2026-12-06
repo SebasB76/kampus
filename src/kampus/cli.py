@@ -9,6 +9,7 @@
     kampus mcp                      MCP server over stdio (Claude Code, Codex, Cursor...)
     kampus skill                    print the Claude Code skill
 
+    kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
     kampus courses | assignments | announcements | grades | people | messages | calendar | forums
     kampus files [list | download <id>... | read <id> --pages 3-5]
     kampus links | search "question" | sync [--material] | ocr
@@ -31,8 +32,8 @@ from importlib import resources
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, materials, moodle, moodle_sync, ocr, queries, renewal, schedule,
-                  search, timefmt, universities)
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, changes, materials, moodle, moodle_sync, ocr, queries, renewal,
+                    schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -89,6 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("skill", help="print the Claude Code skill")
 
     sub.add_parser("courses", parents=[common], help="active courses")
+
+    p = sub.add_parser("changes", parents=[common], help="what changed since you last asked")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--days", dest="days", type=float, help="everything of the last N days instead")
+    p.add_argument("--peek", action="store_true", help="look without marking them as seen")
 
     p = sub.add_parser("assignments", parents=[common], help="work not handed in yet, by due date")
     p.add_argument("--course", dest="course", help="part of the course name or code")
@@ -152,6 +158,60 @@ def _size(value) -> str:
     if not value:
         return ""
     return f"{value / 1024 / 1024:.1f} MB" if value >= 1024 * 1024 else f"{max(1, round(value / 1024))} KB"
+
+
+CHANGE_ICON = {"new_assignment": "📝", "due_changed": "📅", "grade_posted": "✅", "grade_changed": "✏️",
+               "comment_posted": "💬", "new_announcement": "📢", "new_file": "📄", "file_updated": "📄",
+               "new_link": "🔗", "new_discussion": "💬", "discussion_reply": "↩️", "new_event": "🗓", "event_changed": "🗓",
+               "new_message": "✉️", "new_notification": "🔔", "new_group": "👥", "peer_review_assigned": "🔍",
+               "new_course": "🎓"}
+
+
+def change_detail(c: dict, tz) -> str:
+    """The one fact that matters about a change, as the student reads it."""
+    kind = c["kind"]
+    if kind == "due_changed":
+        return f"{timefmt.human(c.get('previous_due_at'), tz)} → {timefmt.human(c.get('due_at'), tz)}"
+    if kind in ("new_assignment", "peer_review_assigned"):
+        return f"due {timefmt.human(c['due_at'], tz)}" if c.get("due_at") else "no due date"
+    if kind in ("grade_posted", "grade_changed"):
+        now = _grade(c.get("score"), c.get("grade"), c.get("points"))
+        if kind == "grade_changed":
+            return f"{_grade(c.get('previous_score'), c.get('previous_grade'), c.get('points'))} → {now}"
+        return now
+    if kind in ("new_event", "event_changed"):
+        moved = f"{timefmt.human(c.get('previous_start'), tz)} → " if kind == "event_changed" else ""
+        return moved + timefmt.human(c.get("start"), tz) + (f" · {c['location']}" if c.get("location") else "")
+    if kind in ("new_announcement", "new_message", "new_notification"):
+        text = " ".join((c.get("text") or "").split())
+        text = text[:160].rstrip() + "…" if len(text) > 160 else text
+        return f"{c['author']}: {text}" if c.get("author") else text
+    if kind in ("new_file", "file_updated", "new_link"):
+        return " · ".join(v for v in (c.get("module"), c.get("section")) if v)
+    if kind == "discussion_reply":
+        return "; ".join(f"{r.get('author') or 'someone'}: {' '.join((r.get('text') or '').split())[:100]}"
+                         for r in c.get("replies") or [])
+    if kind == "comment_posted":
+        return "; ".join(" ".join((x.get("text") or "").split())[:120] for x in (c.get("feedback") or {}).get("comments", []))
+    return ""
+
+
+def render_changes(data, campus: Campus) -> str:
+    tz = campus.cfg.tz
+    since = timefmt.human(data["since"], tz) if data["since"] else None
+    when = (f"since you last asked ({since})" if data["since_last_look"] and since
+            else "since you last asked" if data["since_last_look"] else f"since {since}")
+    if not data["changes"]:
+        return f"Nothing new {when}."
+    lines, course = [f"What changed {when}:"], None
+    for c in sorted(data["changes"], key=lambda c: (c["course"] or "", c["id"])):
+        if c["course"] != course:
+            course = c["course"]
+            lines.append(f"\n{course or 'Your account'}:")
+        detail = change_detail(c, tz).strip()
+        lines.append(f"  {CHANGE_ICON.get(c['kind'], '•')} {c['label'].capitalize()}: {c['title']}"
+                     + (f" — {detail}" if detail else "") + (f"\n    {c['url']}" if c.get("url") else ""))
+    return "\n".join(lines)
 
 
 def render_courses(rows) -> str:
@@ -683,6 +743,9 @@ def run(args, campus: Campus) -> int:
 
     if cmd == "courses":
         _out(queries.courses(conn), as_json, render_courses)
+    elif cmd == "changes":
+        _out(changes.since_last_look(conn, campus.now(), ids, days=args.days, peek=args.peek), as_json,
+             lambda d: render_changes(d, campus))
     elif cmd == "assignments":
         _out(queries.pending(conn, campus.now(), ids, days=args.days), as_json, lambda r: render_tasks(r, campus))
     elif cmd == "announcements":
