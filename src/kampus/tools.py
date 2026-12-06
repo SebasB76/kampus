@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, queries, renewal, search
+from kampus import Campus, __version__, changes, queries, renewal, search
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -53,6 +53,13 @@ def build(campus: Campus) -> Server:
                 "warnings": report.warnings}
 
     tools = [
+        Tool("changes", "What changed in the courses since the student last asked (here or with `kampus changes`): "
+             "new assignments, due dates moved, grades posted or changed, announcements, files, messages. Oldest "
+             "first. `days` looks at that window instead; `peek` leaves the «last asked» mark where it was.",
+             reading(lambda a: changes.since_last_look(campus.conn, campus.now(), ids(a), days=a.get("days"),
+                                                       peek=bool(a.get("peek")))),
+             {"course": COURSE, "days": {"type": "number", "exclusiveMinimum": 0},
+              "peek": {"type": "boolean", "description": "Look without marking these as seen"}}),
         Tool("list_courses", "The student's active courses, with current score.",
              reading(lambda a: queries.courses(campus.conn))),
         Tool("pending_assignments", "Assignments not handed in yet, ordered by due date (recently overdue first). "
