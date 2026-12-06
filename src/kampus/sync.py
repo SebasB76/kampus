@@ -55,6 +55,7 @@ HIDDEN = (401, 403, 404)  # a tab or a file this student cannot see: not a failu
 PAGE_REFRESH = timedelta(days=1)  # a Page read through a link, when the course hides its Pages list
 UNREACHABLE_RETRY = timedelta(days=7)
 MODULE_FILES_RECHECK = timedelta(days=1)  # a file a module lists, already in the catalog: re-read once a day
+GROUPS_RECHECK = timedelta(days=1)  # a course's assignment groups and their weights
 
 
 @dataclass
@@ -150,6 +151,7 @@ class _Syncer:
                 "current_grade": enrollment.get("computed_current_grade"),
                 "term_start": timefmt.normalize((c.get("term") or {}).get("start_at")),
                 "term_end": timefmt.normalize((c.get("term") or {}).get("end_at")),
+                "weighted_groups": int(bool(c.get("apply_assignment_group_weights"))),
                 "syllabus_body": c.get("syllabus_body"),
             })
         return courses
@@ -159,14 +161,14 @@ class _Syncer:
         known = self.conn.execute("SELECT 1 FROM courses WHERE id = ?", (c["id"],)).fetchone() is not None
         self.conn.execute(
             """INSERT INTO courses(id, name, course_code, term, html_url, current_score, current_grade, active, first_seen,
-                 term_start, term_end)
+                 term_start, term_end, weighted_groups)
                VALUES (:id, :name, :course_code, :term, :html_url, :current_score, :current_grade, 1, :now, :term_start,
-                 :term_end)
+                 :term_end, :weighted_groups)
                ON CONFLICT(id) DO UPDATE SET name=excluded.name, course_code=excluded.course_code, term=excluded.term,
                  html_url=excluded.html_url, current_score=excluded.current_score,
                  current_grade=excluded.current_grade, active=1, term_start=excluded.term_start,
-                 term_end=excluded.term_end""",
-            {**c, "now": self.now_iso},
+                 term_end=excluded.term_end, weighted_groups=excluded.weighted_groups""",
+            {"weighted_groups": None, **c, "now": self.now_iso},
         )
         return known
 
@@ -216,6 +218,7 @@ class _Syncer:
                 "peer_reviews": int(bool(a.get("peer_reviews"))),
                 # The course's mean, max and min; Canvas leaves it out when the professor hides it.
                 "stats": _stats(a.get("score_statistics")),
+                "counts": 0 if a.get("omit_from_final_grade") else 1,
             }
             seen.append(row["id"])
             prev = self.conn.execute("SELECT feedback FROM assignments WHERE id = ?", (row["id"],)).fetchone()
@@ -257,11 +260,12 @@ class _Syncer:
         self.conn.execute(
             """INSERT INTO assignments(id, course_id, name, due_at, lock_at, html_url, points_possible, submission_types,
                  allowed_extensions, asks_scan, description, material, rubric, sub_state, submitted_at, score, grade,
-                 graded_at, excused, missing, late, group_id, feedback, points_deducted, peer_reviews, stats, active, first_seen)
+                 graded_at, excused, missing, late, group_id, feedback, points_deducted, peer_reviews, stats, counts, active,
+                 first_seen)
                VALUES (:id, :course_id, :name, :due_at, :lock_at, :html_url, :points_possible, :submission_types,
                  :allowed_extensions, :asks_scan, :description, :material, :rubric, :sub_state, :submitted_at, :score,
-                 :grade, :graded_at, :excused, :missing, :late, :group_id, :feedback, :points_deducted, :peer_reviews, :stats, 1,
-                 :now)
+                 :grade, :graded_at, :excused, :missing, :late, :group_id, :feedback, :points_deducted, :peer_reviews, :stats,
+                 :counts, 1, :now)
                ON CONFLICT(id) DO UPDATE SET course_id=excluded.course_id, name=excluded.name, due_at=excluded.due_at,
                  lock_at=excluded.lock_at, html_url=excluded.html_url, points_possible=excluded.points_possible,
                  submission_types=excluded.submission_types, allowed_extensions=excluded.allowed_extensions,
@@ -271,8 +275,8 @@ class _Syncer:
                  graded_at=excluded.graded_at, excused=excluded.excused, missing=excluded.missing,
                  late=excluded.late, group_id=excluded.group_id, feedback=excluded.feedback,
                  points_deducted=excluded.points_deducted, peer_reviews=excluded.peer_reviews, stats=excluded.stats,
-                 active=1""",
-            {**row, "now": self.now_iso},
+                 counts=excluded.counts, active=1""",
+            {"counts": None, **row, "now": self.now_iso},
         )
 
     def _feedback(self, course: dict, raw: list[dict]) -> dict[int, str] | None:
@@ -298,22 +302,29 @@ class _Syncer:
         return result
 
     def _groups(self, course: dict, ids: set[int]) -> None:
-        """The names of the course's assignment groups («Lecciones», «Exámenes»), read only when one is new."""
+        """The course's assignment groups («Lecciones», «Exámenes»), with their weight in the final grade and their
+        drop rules: read when one is new, and once a day for a changed weight."""
         known = {r["id"] for r in self.conn.execute("SELECT id FROM assignment_groups WHERE course_id = ?",
                                                     (course["id"],))}
-        if ids <= known:
+        checked = _resource_key("checked", course["id"], "assignment_groups")
+        last = timefmt.parse(get_meta(self.conn, checked))
+        if ids <= known and last is not None and self.now - last < GROUPS_RECHECK:
             return
         try:
             groups = self.client.get_all(f"courses/{course['id']}/assignment_groups")
         except (InvalidTokenError, ThrottledError):
             raise
-        except CanvasError as exc:  # only the album's grade packs need them; the next sync tries again
+        except CanvasError as exc:  # only grade figures need them; the next sync tries again
             log.warning("assignment groups of %s: %s", course["name"], exc)
             return
         for g in groups:
-            self.conn.execute("INSERT INTO assignment_groups(id, course_id, name) VALUES (?, ?, ?) "
-                              "ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, name = excluded.name",
-                              (g["id"], course["id"], g.get("name") or ""))
+            self.conn.execute(
+                "INSERT INTO assignment_groups(id, course_id, name, weight, rules, position) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id, name = excluded.name,"
+                " weight = excluded.weight, rules = excluded.rules, position = excluded.position",
+                (g["id"], course["id"], g.get("name") or "", g.get("group_weight"),
+                 json.dumps(g.get("rules") or {}), g.get("position")))
+        set_meta(self.conn, checked, self.now_iso)
 
     def _quiz(self, course: dict, a: dict, row: dict) -> dict | None:
         """What the Classic Quiz behind an assignment says about itself. Read again only when its assignment

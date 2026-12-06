@@ -35,6 +35,7 @@ class University:
     token_lifetime_minutes: int | None = None
     aliases: tuple[str, ...] = ()
     lms: str = "canvas"
+    passing_grade: float | None = None  # the final grade out of 100 that passes a course, where the university sets one
 
     @property
     def host(self) -> str:
@@ -68,7 +69,8 @@ def packs() -> list[University]:
                                                          keep_path=lms == "moodle"),
                                 timezone=data.get("timezone"),
                                 token_lifetime_minutes=int(lifetime) if lifetime else None,
-                                aliases=tuple(str(a) for a in data.get("aliases", [])), lms=lms))
+                                aliases=tuple(str(a) for a in data.get("aliases", [])), lms=lms,
+                                passing_grade=float(data["passing_grade"]) if data.get("passing_grade") else None))
     return found
 
 

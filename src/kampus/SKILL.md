@@ -16,6 +16,9 @@ in the language the user writes in. Always pass `--json` and parse the output.
 | Pending work, by due date | `kampus assignments --json` (`--days 7`, `--course calculus`) |
 | Announcements | `kampus announcements --json` (`--course physics -n 5`) |
 | Grades, with feedback, rubric and late penalty | `kampus grades --json` |
+| How the user stands in each course, and the average needed on the rest to pass | `kampus standing --json` (`--course`, `--target 80`) |
+| Find the grading breakdown in the downloaded syllabus | `kampus standing --course ... --find-scheme --json` |
+| Save a course's grading scheme (after the user confirms it) | `kampus standing --course ... --scheme - --json` (JSON on stdin) |
 | Instructors, TAs and the user's groups | `kampus people --json` |
 | Instructors' messages in the LMS inbox | `kampus messages --json` |
 | Calendar events and peer reviews to do | `kampus calendar --json` (`--days 30`) |
@@ -44,6 +47,17 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
 - **Study questions**: `kampus search "<keywords>" --json`, answer from each hit's `text`, and cite `file`,
   `unit` + `page` and `url`. Search covers downloaded files only, so `files download` the ones on the topic first.
   Material may be in another language than the question: search with keywords in both.
+
+- **"How much do I need to pass?"**: `kampus standing --course X --json`. Every figure is points of the final
+  100: `secured` is earned for good, `remaining` is what ungraded work is worth (never counted as a zero), and
+  `needed_on_remaining` is the average it takes on the rest (`verdict`: `reached`, `reachable`, `out_of_reach`,
+  `no_grades`). Each item carries its `weight` in the final grade. `basis` says where the weights come from; when
+  it is points only and `warnings` says the syllabus may weigh things differently, run `--find-scheme`, show the
+  user the lines found (cite `file` and `page`), and once they confirm, save it:
+  `echo '{"components": [{"name": "Exams", "weight": 60, "match": ["exam", "parcial"], "expected_count": 2},
+  {"name": "Homework", "weight": 40, "match": ["deber", "tarea"]}], "sources": ["Syllabus.pdf, page 3"]}' |
+  kampus standing --course X --scheme - --json`. Weights add up to 100; `match` words pick each part's
+  assignments by name. `--clear-scheme` goes back to what the LMS says.
 
 ## On Moodle
 

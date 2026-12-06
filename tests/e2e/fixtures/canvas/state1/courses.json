@@ -37,8 +37,8 @@
         "user_id": 88123,
         "enrollment_state": "active",
         "limit_privileges_to_course_section": false,
-        "computed_current_score": 82.5,
-        "computed_final_score": 82.5,
+        "computed_current_score": 80.0,
+        "computed_final_score": 80.0,
         "computed_current_grade": null,
         "computed_final_grade": null
       }

@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1031,
+    "name": "Prácticas",
+    "position": 1,
+    "group_weight": 100,
+    "rules": {
+      "drop_lowest": 1
+    }
+  }
+]

@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1011,
+    "name": "Lecciones y deberes",
+    "position": 1,
+    "group_weight": 40,
+    "rules": {}
+  },
+  {
+    "id": 1012,
+    "name": "Exámenes",
+    "position": 2,
+    "group_weight": 60,
+    "rules": {}
+  }
+]

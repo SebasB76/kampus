@@ -138,6 +138,7 @@ kampus changes                         # what changed since you last asked: due 
 kampus assignments --days 7            # what's due this week
 kampus announcements --course calculus # announcements of one course
 kampus grades
+kampus standing --course calculus      # what you've secured, what's left, and what you need to pass
 kampus files --course physics --name "week 3"
 kampus files download 12345
 kampus search "chain rule"             # search inside downloaded material
@@ -181,6 +182,9 @@ max_file_mb = 200             # skip larger files
 [storage]
 data_dir = "~/.local/share/kampus"   # the local copy and downloaded material
 ```
+
+`kampus standing` counts a course as passed at the grade `[grades] passing_grade` sets (out of 100). Without it, it
+uses your university's when kampus knows it (ESPOL: 60) and says it assumed 60 otherwise.
 
 Scanned pages are read with OCR if you have `tesseract` installed with its English and Spanish models (`kampus ocr`).
 
