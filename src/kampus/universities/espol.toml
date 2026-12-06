@@ -5,3 +5,6 @@ timezone = "America/Guayaquil"
 # This Canvas kills every personal token an hour after it was made, whatever expiry it shows:
 # kampus creates a successor before then and deletes the old one.
 token_lifetime_minutes = 60
+# A course passes at 60 of 100 points: «La nota mínima para aprobación es de 60 puntos en la calificación final»,
+# as ESPOL's course policies put it.
+passing_grade = 60

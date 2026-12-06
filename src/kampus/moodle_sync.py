@@ -129,6 +129,7 @@ class MoodleSyncer(_Syncer):
                 "current_grade": None,
                 "term_start": stamp(c.get("startdate")),
                 "term_end": stamp(c.get("enddate")),
+                "weighted_groups": None,
             })
         self.course_ids = [c["id"] for c in courses]
         return courses
@@ -628,8 +629,10 @@ def _same_number(shown: str, score: float) -> bool:
 def _graded(item: dict | None) -> dict:
     """A gradebook column as the store keeps a grade: the number, how Moodle words it when it is not just that
     number (a scale's «Aprobado», a letter), when, and the professor's comment."""
+    # A column without a weight (a scale like «Present/Absent», a hidden one) does not add up to the course total.
+    counts = None if not item else int(item.get("weightraw") is not None)
     if not item or item.get("graderaw") is None:
-        return {"score": None, "grade": None, "graded_at": None, "feedback": "{}"}
+        return {"score": None, "grade": None, "graded_at": None, "feedback": "{}", "counts": counts}
     score = float(item["graderaw"])
     shown = plain(item.get("gradeformatted"))
     when = stamp(item.get("gradedategraded"))
@@ -637,4 +640,4 @@ def _graded(item: dict | None) -> dict:
     feedback = {"comments": [{"id": item["id"], "author": None, "at": when, "text": comment, "files": []}],
                 "rubric": []} if comment else {}
     return {"score": score, "grade": None if shown in ("", "-") or _same_number(shown, score) else shown,
-            "graded_at": when, "feedback": json.dumps(feedback, ensure_ascii=False)}
+            "graded_at": when, "feedback": json.dumps(feedback, ensure_ascii=False), "counts": counts}

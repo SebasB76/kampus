@@ -1,8 +1,16 @@
 [
   {
+    "id": 1021,
+    "name": "Evaluaciones",
+    "position": 1,
+    "group_weight": 70,
+    "rules": {}
+  },
+  {
     "id": 9101,
     "name": "Lecciones y deberes",
-    "position": 1,
-    "group_weight": 0
+    "position": 2,
+    "group_weight": 30,
+    "rules": {}
   }
 ]

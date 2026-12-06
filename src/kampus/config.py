@@ -50,6 +50,7 @@ class CoreConfig:
     request_interval: float
     data_dir: Path
     config_path: Path
+    passing_grade: float | None  # out of 100: [grades] passing_grade, else the university's; None when neither says
     raw: dict = field(repr=False)
 
     @property
@@ -122,6 +123,7 @@ def load_config(path: Path | None = None) -> CoreConfig:
     general = section(raw, "general")
     material = section(raw, "material")
     storage = section(raw, "storage")
+    grading = section(raw, "grades")
 
     chosen = saved_university()
     if canvas.get("url") and str(canvas["url"]).rstrip("/") != chosen.get("url"):
@@ -160,6 +162,7 @@ def load_config(path: Path | None = None) -> CoreConfig:
         data_dir=Path(os.path.expanduser(os.environ.get("KAMPUS_DATA") or storage.get("data_dir")
                                          or _xdg("XDG_DATA_HOME", ".local/share") / "kampus")),
         config_path=path,
+        passing_grade=float(grading.get("passing_grade") or (pack and pack.passing_grade) or 0) or None,
         raw=raw,
     )
 

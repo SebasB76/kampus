@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, changes, queries, renewal, search
+from kampus import Campus, __version__, changes, grading, queries, renewal, search
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
 from kampus.mcp import Server, Tool, ToolError
@@ -44,6 +44,16 @@ def build(campus: Campus) -> Server:
         from kampus.cli import download as fetch
         return fetch(campus, [int(i) for i in args["file_ids"]])
 
+    def save_scheme(args: dict):
+        found = ids(args) or []
+        if len(found) != 1:
+            raise ToolError("`course` must match exactly one course.")
+        try:
+            grading.save_scheme(campus.conn, found[0], args["scheme"], campus.now().strftime("%Y-%m-%dT%H:%M:%SZ"))
+        except grading.SchemeError as exc:
+            raise ToolError(str(exc)) from exc
+        return grading.standing(campus.conn, found, campus.cfg.lms, passing=campus.cfg.passing_grade)
+
     def sync(args: dict):
         try:
             report = campus.sync(materials=bool(args.get("syllabi")))
@@ -78,6 +88,24 @@ def build(campus: Campus) -> Server:
              {"course": COURSE, "limit": LIMIT}),
         Tool("grades", "Published grades per course, with the professor's feedback, rubric and late penalty.",
              reading(lambda a: queries.grades(campus.conn, ids(a))), {"course": COURSE}),
+        Tool("standing", "How the student stands in each course: points of the final 100 already secured, what is "
+             "still ungraded, and the average needed on the rest to pass (or reach `target`), with each part's weight "
+             "and each assignment's weight in the final grade. Ungraded work is never a zero. `basis` says where the "
+             "weights come from; read `warnings` before trusting a points-only basis.",
+             reading(lambda a: grading.standing(campus.conn, ids(a), campus.cfg.lms, passing=campus.cfg.passing_grade,
+                                                target=a.get("target"))),
+             {"course": COURSE, "target": {"type": "number", "minimum": 1, "maximum": 100,
+                                           "description": "Final grade to aim at, out of 100"}}),
+        Tool("find_grading_scheme", "Pages of the downloaded syllabus or course policies that read like a grading "
+             "breakdown («Exams 35 %»), with a first reading of their lines, and syllabus-like files not downloaded "
+             "yet. Show the student what you found and confirm it before `save_grading_scheme`.",
+             reading(lambda a: grading.scheme_candidates(campus.conn, ids(a)), refresh=False), {"course": COURSE}),
+        Tool("save_grading_scheme", "Save, on this computer only, how one course is graded when the LMS doesn't say it: "
+             "components with their percent of the final grade (adding to 100), the words their assignments' names "
+             "carry (`match`) or their ids, optional `expected_count`, optional `passing_grade`, and `sources` "
+             "citing file and page. `standing` then uses it. Only after the student confirmed it.",
+             reading(save_scheme, refresh=False),
+             {"course": COURSE, "scheme": {"type": "object"}}, ["course", "scheme"]),
         Tool("people", "Professors and assistants of each course (email when visible) and the student's groups.",
              reading(lambda a: queries.people(campus.conn, ids(a))), {"course": COURSE}),
         Tool("inbox", "Messages professors and assistants sent to the student's LMS inbox, newest first.",
@@ -115,7 +143,7 @@ def build(campus: Campus) -> Server:
              sync, {"syllabi": {"type": "boolean", "description": "Also download each course's new syllabus"}}),
     ]
     for tool in tools:
-        tool.read_only = tool.name not in ("download_files", "sync")
+        tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme")
     return Server("kampus", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
 
 

@@ -10,6 +10,7 @@
     kampus skill                    print the Claude Code skill
 
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
+    kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
     kampus courses | assignments | announcements | grades | people | messages | calendar | forums
     kampus files [list | download <id>... | read <id> --pages 3-5]
     kampus links | search "question" | sync [--material] | ocr
@@ -32,8 +33,8 @@ from importlib import resources
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, changes, materials, moodle, moodle_sync, ocr, queries, renewal,
-                    schedule, search, timefmt, universities)
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, changes, grading, materials, moodle, moodle_sync, ocr, queries,
+                    renewal, schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -106,6 +107,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("grades", parents=[common], help="published grades")
     p.add_argument("--course", dest="course")
+
+    p = sub.add_parser("standing", parents=[common], help="how you stand in each course and what you need to pass")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--target", dest="target", type=float, help="the final grade to aim at, out of 100 "
+                                                               "(default: the passing grade)")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--scheme", dest="scheme", metavar="FILE",
+                       help="save how one course is graded, from a JSON file ('-' reads standard input)")
+    group.add_argument("--clear-scheme", dest="clear_scheme", action="store_true",
+                       help="forget the saved scheme and go back to what the LMS says")
+    group.add_argument("--find-scheme", dest="find_scheme", action="store_true",
+                       help="look for the grading breakdown in the downloaded syllabus and course policies")
 
     p = sub.add_parser("people", parents=[common], help="instructors, TAs and your groups")
     p.add_argument("--course", dest="course")
@@ -257,6 +270,66 @@ def render_announcements(rows, campus: Campus) -> str:
         blocks.append(f"• {timefmt.human(a['posted'], campus.cfg.tz)} — {a['course']}: {a['title']}"
                       f"{' (' + a['author'] + ')' if a['author'] else ''}\n  {text}{extra}\n  {a['url']}")
     return "\n\n".join(blocks)
+
+
+BASIS_LABEL = {grading.SAVED: "the scheme you saved", grading.CANVAS_WEIGHTED: "the LMS's weighted groups",
+               grading.CANVAS_POINTS: "points, as the LMS adds them", grading.MOODLE_POINTS: "points, as the LMS adds them"}
+
+
+def _pts(value) -> str:
+    return "—" if value is None else f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def render_standing(rows) -> str:
+    if not rows:
+        return "No courses."
+    blocks = []
+    for r in rows:
+        goal = f"{'pass' if r['target'] == r['passing_grade'] else 'reach'} {_pts(r['target'])}"
+        lines = [f"{r['course']} (by {BASIS_LABEL[r['basis']]})"]
+        v = r["verdict"]
+        if v == "nothing_to_grade":
+            lines.append("  Nothing graded and nothing to grade in the LMS yet.")
+        elif v == "no_grades":
+            lines.append(f"  No grades yet. To {goal} you need {_pts(r['needed_on_remaining'])} % on average.")
+        else:
+            current = f" (an average of {_pts(r['current_percent'])} %)" if r["current_percent"] is not None else ""
+            lines.append(f"  Secured {_pts(r['secured'])} of the {_pts(r['graded_share'])} points graded so far"
+                         f"{current}; {_pts(r['remaining'])} points still to grade.")
+            if v == "reached":
+                lines.append(f"  ✅ You already have what it takes to {goal}, whatever happens with the rest.")
+            elif v == "reachable":
+                lines.append(f"  To {goal} you need {_pts(r['needed_on_remaining'])} % on what's left "
+                             f"(at most you can reach {_pts(r['max_possible'])}).")
+            else:
+                lines.append(f"  ⚠ Even with 100 % on what's left you reach {_pts(r['max_possible'])}, short of "
+                             f"{_pts(r['target'])}. Ask your instructor about a make-up or improvement exam.")
+        if r["passing_assumed"] and r["target"] == r["passing_grade"]:
+            lines.append(f"  (Passing grade assumed at {_pts(r['passing_grade'])}: set [grades] passing_grade in "
+                         "config.toml if yours differs.)")
+        for c in r["components"] if r["basis"] in (grading.SAVED, grading.CANVAS_WEIGHTED) else []:
+            avg = f"{_pts(c['average'])} % on the {_pts(c['graded_share'])} % graded" if c["average"] is not None \
+                else "nothing graded yet"
+            lines.append(f"  • {c['name']} ({_pts(c['weight'])} %): {avg}")
+        if r["unassigned"]:
+            lines.append("  ❓ Not in any part of the scheme: " + ", ".join(u["name"] for u in r["unassigned"]))
+        lines += [f"  ⚠ {w}" for w in r["warnings"]]
+        if r["sources"]:
+            lines.append("  Source: " + "; ".join(r["sources"]))
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def render_scheme_candidates(data) -> str:
+    lines = []
+    for p in data["pages"]:
+        lines.append(f"• {p['file']}, page {p['page']} ({p['course']}, file {p['file_id']})")
+        lines += [f"    {line}" for line in p["lines"][:12]]
+    if data["not_downloaded"]:
+        lines.append("Not downloaded yet (`kampus files download <id>`), they may hold it:")
+        lines += [f"  {f['file_id']}  {f['file']} ({f['course']})" for f in data["not_downloaded"]]
+    return "\n".join(lines) or ("No grading breakdown in the downloaded material. Download the syllabus or the "
+                                 "course policies first (`kampus files --name syllabus`).")
 
 
 def render_people(rows) -> str:
@@ -758,6 +831,8 @@ def run(args, campus: Campus) -> int:
         _out(queries.announcements(conn, ids, limit=args.limit), as_json, lambda r: render_announcements(r, campus))
     elif cmd == "grades":
         _out(queries.grades(conn, ids), as_json, render_grades)
+    elif cmd == "standing":
+        return standing(args, campus, ids)
     elif cmd == "people":
         _out(queries.people(conn, ids), as_json, render_people)
     elif cmd == "messages":
@@ -786,6 +861,37 @@ def run(args, campus: Campus) -> int:
             results = download(campus, [f["id"] for f in targets])
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
+    return 0
+
+
+def _one_course(ids: list[int] | None, what: str) -> int:
+    if not ids or len(ids) != 1:
+        raise UsageError(f"{what} is for one course: add `--course` with words only that course's name has.")
+    return ids[0]
+
+
+def standing(args, campus: Campus, ids: list[int] | None) -> int:
+    as_json = getattr(args, "json", False)
+    conn = campus.conn
+    if args.find_scheme:
+        _out(grading.scheme_candidates(conn, ids), as_json, render_scheme_candidates)
+        return 0
+    if args.clear_scheme:
+        cleared = grading.clear_scheme(conn, _one_course(ids, "--clear-scheme"))
+        _out({"cleared": cleared}, as_json, lambda d: "Forgot the saved scheme." if cleared else "No scheme was saved.")
+        return 0
+    if args.scheme:
+        course = _one_course(ids, "--scheme")
+        try:
+            raw = json.loads(sys.stdin.read() if args.scheme == "-" else open(args.scheme, encoding="utf-8").read())
+        except (OSError, ValueError) as exc:
+            raise UsageError(f"Couldn't read the scheme: {exc}") from None
+        try:
+            grading.save_scheme(conn, course, raw, timefmt.iso(campus.now()))
+        except grading.SchemeError as exc:
+            raise UsageError(str(exc)) from None
+    _out(grading.standing(conn, ids, campus.cfg.lms, passing=campus.cfg.passing_grade, target=args.target), as_json,
+         render_standing)
     return 0
 
 

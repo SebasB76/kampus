@@ -23,6 +23,10 @@ Tables:
   file_keys      Moodle only: its files have an address but no id, so each one gets a number here the first time
                  it is seen, and keeps it
   bibliography   the main and complementary books parsed from each syllabus
+  assignment_groups  Canvas's groups of a course's assignments, with the weight each has in the final grade (when
+                 the course weighs them: `courses.weighted_groups`) and its drop rules
+  grading_schemes  how a course is graded when the LMS does not say it (the syllabus does): weighted components,
+                 saved by the student with `kampus standing --scheme`
   events         changes detected by a sync (new assignment, grade posted, ...);
                  consumers such as the bot mark them delivered
   marked_submitted
@@ -145,6 +149,12 @@ CREATE TABLE IF NOT EXISTS assignment_groups (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
     name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS grading_schemes (
+    course_id INTEGER PRIMARY KEY,
+    scheme TEXT NOT NULL,
+    saved_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS quizzes (
@@ -330,10 +340,11 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(
 
 # Columns added after a table first shipped: CREATE TABLE IF NOT EXISTS leaves an existing table as it was.
 ADDED_COLUMNS = {
-    "courses": ["term_start TEXT", "term_end TEXT"],
+    "courses": ["term_start TEXT", "term_end TEXT", "weighted_groups INTEGER"],
+    "assignment_groups": ["weight REAL", "rules TEXT", "position INTEGER"],
     "assignments": ["allowed_extensions TEXT", "asks_scan INTEGER NOT NULL DEFAULT 0", "description TEXT", "material TEXT",
                     "rubric TEXT", "group_id INTEGER", "feedback TEXT", "points_deducted REAL",
-                    "peer_reviews INTEGER NOT NULL DEFAULT 0", "stats TEXT"],
+                    "peer_reviews INTEGER NOT NULL DEFAULT 0", "stats TEXT", "counts INTEGER"],
     "announcements": ["material TEXT"],
     "links": ["checked_at TEXT", "problem TEXT"],
     "files": ["folder TEXT", "section TEXT", "source TEXT", "created_at TEXT", "language TEXT",
