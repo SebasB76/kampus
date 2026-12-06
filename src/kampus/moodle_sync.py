@@ -31,12 +31,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-from poli import extras, timefmt
-from poli.canvas import CanvasError, InvalidTokenError, ThrottledError
-from poli.catalog import ANCHOR, HREF, IMAGE_NAME, html_to_text, mark_duplicates, refs, term_year
-from poli.queries import quiz_info
-from poli.store import get_meta, set_meta
-from poli.sync import ASKS_SCAN, HIDDEN, _Syncer
+from kampus import extras, timefmt
+from kampus.canvas import CanvasError, InvalidTokenError, ThrottledError
+from kampus.catalog import ANCHOR, HREF, IMAGE_NAME, html_to_text, mark_duplicates, refs, term_year
+from kampus.queries import quiz_info
+from kampus.store import get_meta, set_meta
+from kampus.sync import ASKS_SCAN, HIDDEN, _Syncer
 
 USER_ID = "moodle_user_id"
 GRADE_ITEM_BASE = 10 ** 10  # ids of gradebook columns with no activity behind them, clear of course-module ids

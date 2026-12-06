@@ -5,7 +5,7 @@ nothing here runs beyond verifying and saving the token. A university pack (or `
 sets it where Canvas expires tokens sooner, like ESPOL's, whose legacy User-Generated developer key silently
 expires each token after an hour.
 
-`maintain` must then run more often than that lifetime (`poli renovar --instalar` schedules it every 10 minutes);
+`maintain` must then run more often than that lifetime (`kampus renovar --instalar` schedules it every 10 minutes);
 every CLI command and MCP call also runs it, which costs no request while the token is younger than two thirds of
 its lifetime. This manager creates a verified successor before then, swaps it into the
 gitignored secrets file atomically, and deletes superseded tokens only after the swap.
@@ -25,9 +25,9 @@ from urllib.parse import urlsplit
 
 import requests
 
-from poli import REFUSED_KEY, timefmt, token_fingerprint
-from poli.config import CoreConfig, load_secret_values, update_secret_values
-from poli.store import connect, delete_meta, file_lock, get_meta, set_meta
+from kampus import REFUSED_KEY, timefmt, token_fingerprint
+from kampus.config import CoreConfig, load_secret_values, update_secret_values
+from kampus.store import connect, delete_meta, file_lock, get_meta, set_meta
 
 CURRENT_FINGERPRINT = "canvas_renewal_fingerprint"
 CURRENT_CREATED = "canvas_renewal_created_at"
@@ -36,7 +36,7 @@ PROBE_CREATED = "canvas_renewal_probe_created_at"
 PROBE_ID = "canvas_renewal_probe_id"
 DISABLED = "canvas_renewal_disabled"
 PROBE_TOKEN_KEY = "CANVAS_TOKEN_PROBE"
-PURPOSE = "poli (automatic renewal)"
+PURPOSE = "kampus (automatic renewal)"
 
 PROBE_MARGIN = timedelta(minutes=10)
 PERMANENT_EXPIRY = timedelta(days=119)
@@ -61,7 +61,7 @@ class TokenRefusedError(RenewalError):
 class RenewalResult:
     renewed: bool = False
     server_fixed: bool = False
-    chain_cut: bool = False  # Canvas refused the current token; only a reseed (`poli login`) revives it
+    chain_cut: bool = False  # Canvas refused the current token; only a reseed (`kampus login`) revives it
     renewal_error: str = ""  # reseed only: the token was verified and saved, but renewing it failed this time
 
 
@@ -111,7 +111,7 @@ class TokenRenewal:
         values = load_secret_values()
         current = values.get("CANVAS_TOKEN", "")
         if not current:
-            raise RenewalError("No token saved yet: run `poli login`.")
+            raise RenewalError("No token saved yet: run `kampus login`.")
 
         if get_meta(self.conn, DISABLED) == "server-fixed":
             return RenewalResult(server_fixed=True)
@@ -227,7 +227,7 @@ class TokenRenewal:
                                response.status_code)
 
     def revoke(self) -> int:
-        """`poli logout`: each token this machine holds revokes itself, the probe first. Some Canvas (ESPOL's) answer
+        """`kampus logout`: each token this machine holds revokes itself, the probe first. Some Canvas (ESPOL's) answer
         404 to every token listing, so a token is reached through itself, not by id. Best-effort; returns how many
         went."""
         values = load_secret_values()
@@ -290,7 +290,7 @@ class TokenRenewal:
             raise RenewalError("The renewal tried to leave the LMS's domain")
         try:
             return requests.request(method, url, headers={"Authorization": f"Bearer {token}",
-                                                           "User-Agent": "poli/0.1"},
+                                                           "User-Agent": "kampus/0.1"},
                                     timeout=TIMEOUT, allow_redirects=False, **kwargs)
         except requests.RequestException as exc:
             raise RenewalError(f"Couldn't connect to Canvas to renew ({type(exc).__name__})") from None

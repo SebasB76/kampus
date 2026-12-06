@@ -15,8 +15,8 @@ import re
 import sqlite3
 from pathlib import Path
 
-from poli import extract
-from poli.catalog import assigned_files, fold, is_old, normalized_name, term_year
+from kampus import extract
+from kampus.catalog import assigned_files, fold, is_old, normalized_name, term_year
 
 STOPWORDS = set("""
 a al algo algun alguna algunas alguno algunos ante antes aqui asi aun cada como con contra cual cuales cuando

@@ -1,4 +1,4 @@
-"""University packs: what poli knows about a university beyond "it runs Canvas" or "it runs Moodle".
+"""University packs: what kampus knows about a university beyond "it runs Canvas" or "it runs Moodle".
 
 A pack is one TOML file in this folder (espol.toml is the model for a Canvas, mount-orange.toml for a Moodle): the
 address of its campus, which LMS it is, its time zone and its quirks. `search` matches a student's words against the
@@ -80,8 +80,8 @@ def by_url(url: str) -> University | None:
 def detect_moodle(address: str) -> University | None:
     """The Moodle at this address, if it is one: asked the way its mobile app asks before any login. The address a
     student copies from the browser carries a page after the site's own folder, so each folder is tried in turn."""
-    from poli import moodle
-    from poli.canvas import CanvasError
+    from kampus import moodle
+    from kampus.canvas import CanvasError
 
     parts = urlsplit(normalize_url(address, keep_path=True))
     folders = [step for step in parts.path.split("/") if step][:MOODLE_PATH_DEPTH]
@@ -112,10 +112,10 @@ def search(words: str) -> list[University]:
 
 
 def _directory(words: str) -> list[University]:
-    base = (os.environ.get("POLI_DIRECTORY") or DIRECTORY).rstrip("/")
+    base = (os.environ.get("KAMPUS_DIRECTORY") or DIRECTORY).rstrip("/")
     try:
         response = requests.get(f"{base}/api/v1/accounts/search", params={"name": words, "per_page": MAX_RESULTS},
-                                headers={"User-Agent": "poli"}, timeout=15)
+                                headers={"User-Agent": "kampus"}, timeout=15)
         response.raise_for_status()
         rows = response.json()
     except (requests.RequestException, ValueError) as exc:

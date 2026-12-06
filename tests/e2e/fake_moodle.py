@@ -8,7 +8,7 @@ app (checked against Moodle 5.3's public demo site):
 - `webservice/rest/server.php` answers a function by name, with errors as JSON under a 200;
 - `webservice/pluginfile.php` hands out files to whoever sends the token.
 
-It keeps what a test needs to judge poli: every function asked for (`calls`), the token seen in an address instead
+It keeps what a test needs to judge kampus: every function asked for (`calls`), the token seen in an address instead
 of a request body (`tokens_in_urls`), and anything that reached `elsewhere`, the same server under another
 host name, carrying the token (`leaks`). One file lives there: the Moodle redirects to it, as a repository link does.
 """

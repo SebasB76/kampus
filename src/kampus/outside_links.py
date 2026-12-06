@@ -35,10 +35,10 @@ from urllib.parse import unquote, urlencode, urljoin, urlsplit
 
 import requests
 
-from poli import materials, timefmt
-from poli.canvas import USER_AGENT, CanvasError
-from poli.catalog import KIND_LABEL, LINK_ONLY, PUBLIC, WHY_LINK_ONLY, classify, download_url
-from poli.config import CoreConfig, section
+from kampus import materials, timefmt
+from kampus.canvas import USER_AGENT, CanvasError
+from kampus.catalog import KIND_LABEL, LINK_ONLY, PUBLIC, WHY_LINK_ONLY, classify, download_url
+from kampus.config import CoreConfig, section
 
 log = logging.getLogger(__name__)
 
@@ -230,7 +230,7 @@ def _download(link_url: str, kind: str, cfg: CoreConfig) -> tuple[bytes, str, st
                 if ext is None:
                     given = _file_name(resp)
                     what = f"\"{given}\"" if given else f"a {content_type}" if content_type else "a file"
-                    raise _Refused(f"it leads to {what}, which poli can't read (it reads PDF, DOCX, PPTX and web pages)")
+                    raise _Refused(f"it leads to {what}, which kampus can't read (it reads PDF, DOCX, PPTX and web pages)")
                 if ext == "html" and kind != "web":
                     raise _Refused(LOGIN[_provider(kind)])
                 return body, ext, _file_name(resp)
@@ -275,7 +275,7 @@ def fetch(conn: sqlite3.Connection, cfg: CoreConfig, link_id: int, now: datetime
         raise LinkError(f"Unknown link {link_id}.")
     if link["access"] == LINK_ONLY:
         raise LinkError(f"It is a {KIND_LABEL.get(link['kind'], link['kind'])} link: "
-                        f"{WHY_LINK_ONLY.get(link['kind'], 'not something poli opens')}. Open it yourself: {link['url']}")
+                        f"{WHY_LINK_ONLY.get(link['kind'], 'not something kampus opens')}. Open it yourself: {link['url']}")
     have = _copy(conn, link)
     checked = timefmt.parse(link["checked_at"])
     if have is not None and not retry and (link["kind"] not in LIVING or checked and now - checked < REFRESH):

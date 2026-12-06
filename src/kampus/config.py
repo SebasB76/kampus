@@ -1,11 +1,11 @@
 """Settings, the token file and the clock.
 
-Everything lives in the user's folders, so `uvx poli` works from anywhere:
-  POLI_HOME  config folder: config.toml (optional), university.toml (what `poli login` chose: the university, its
-             address and whether it runs Canvas or Moodle) and token.env (default ~/.config/poli)
-  POLI_DATA  data folder: the SQLite copy and downloaded material, over [storage] data_dir
-                   (default ~/.local/share/poli)
-  POLI_NOW   ISO-8601 timestamp with offset that replaces the current time (tests)
+Everything lives in the user's folders, so `uvx kampus` works from anywhere:
+  KAMPUS_HOME  config folder: config.toml (optional), university.toml (what `kampus login` chose: the university, its
+             address and whether it runs Canvas or Moodle) and token.env (default ~/.config/kampus)
+  KAMPUS_DATA  data folder: the SQLite copy and downloaded material, over [storage] data_dir
+                   (default ~/.local/share/kampus)
+  KAMPUS_NOW   ISO-8601 timestamp with offset that replaces the current time (tests)
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from poli import universities
+from kampus import universities
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -41,7 +41,7 @@ class CoreConfig:
     canvas_url: str  # the LMS's address, whichever LMS it runs
     lms: str
     university: str
-    token_lifetime: timedelta | None  # set when this Canvas kills tokens early: poli then keeps a renewal chain
+    token_lifetime: timedelta | None  # set when this Canvas kills tokens early: kampus then keeps a renewal chain
     cache_minutes: int
     tz: ZoneInfo
     material_extensions: tuple[str, ...]
@@ -62,7 +62,7 @@ class CoreConfig:
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "poli.db"
+        return self.data_dir / "kampus.db"
 
     @property
     def materials_dir(self) -> Path:
@@ -70,7 +70,7 @@ class CoreConfig:
 
 
 def home() -> Path:
-    return Path(os.environ.get("POLI_HOME") or _xdg("XDG_CONFIG_HOME", ".config") / "poli")
+    return Path(os.environ.get("KAMPUS_HOME") or _xdg("XDG_CONFIG_HOME", ".config") / "kampus")
 
 
 def config_path() -> Path:
@@ -86,7 +86,7 @@ def university_path() -> Path:
 
 
 def save_university(url: str, name: str, timezone_name: str | None, lms: str = CANVAS) -> None:
-    """What `poli login` chose. Its own file, so the student's config.toml is never rewritten."""
+    """What `kampus login` chose. Its own file, so the student's config.toml is never rewritten."""
     lines = [f"url = {json.dumps(url)}", f"name = {json.dumps(name, ensure_ascii=False)}"]
     if lms != CANVAS:
         lines.append(f"lms = {json.dumps(lms)}")
@@ -128,13 +128,13 @@ def load_config(path: Path | None = None) -> CoreConfig:
         chosen = {}  # config.toml points at another Canvas: the name and time zone login saved are not its own
     canvas_url = str(canvas.get("url") or chosen.get("url") or "").rstrip("/")
     if not canvas_url:
-        raise ConfigError("You haven't picked your university yet: run `poli login`.")
+        raise ConfigError("You haven't picked your university yet: run `kampus login`.")
     if not canvas_url.startswith(("https://", "http://")):
         raise ConfigError("canvas.url must start with https://")
     pack = universities.by_url(canvas_url)
     lms = str(chosen.get("lms") or (pack and pack.lms) or CANVAS)
     if lms not in LMS_LABEL:
-        raise ConfigError(f"Unknown LMS \"{lms}\": poli reads Canvas and Moodle.")
+        raise ConfigError(f"Unknown LMS \"{lms}\": kampus reads Canvas and Moodle.")
 
     tz_name = str(general.get("timezone") or chosen.get("timezone") or (pack and pack.timezone) or "UTC")
     try:
@@ -157,8 +157,8 @@ def load_config(path: Path | None = None) -> CoreConfig:
         max_file_mb=float(material.get("max_file_mb", 200)),
         max_mb_per_sync=max(0.0, float(material.get("max_mb_per_sync", 50))),
         request_interval=max(0.0, float(canvas.get("request_interval_seconds", 0.5))),
-        data_dir=Path(os.path.expanduser(os.environ.get("POLI_DATA") or storage.get("data_dir")
-                                         or _xdg("XDG_DATA_HOME", ".local/share") / "poli")),
+        data_dir=Path(os.path.expanduser(os.environ.get("KAMPUS_DATA") or storage.get("data_dir")
+                                         or _xdg("XDG_DATA_HOME", ".local/share") / "kampus")),
         config_path=path,
         raw=raw,
     )
@@ -183,7 +183,7 @@ def load_secret_values(path: Path | None = None) -> dict[str, str]:
     try:
         return parse_env_file(path)
     except FileNotFoundError as exc:
-        raise ConfigError("No token saved yet: run `poli login`.") from exc
+        raise ConfigError("No token saved yet: run `kampus login`.") from exc
 
 
 def update_secret_values(values: dict[str, str], *, remove: tuple[str, ...] = (),
@@ -238,7 +238,7 @@ def update_secret_values(values: dict[str, str], *, remove: tuple[str, ...] = ()
 def lms_token(lms: str, path: Path | None = None) -> str:
     token = load_secret_values(path).get(TOKEN_KEY[lms], "")
     if not token:
-        raise ConfigError("No token saved yet: run `poli login`.")
+        raise ConfigError("No token saved yet: run `kampus login`.")
     return token
 
 
@@ -257,10 +257,10 @@ def local_timezone() -> str | None:
 
 
 def now_utc() -> datetime:
-    override = os.environ.get("POLI_NOW")
+    override = os.environ.get("KAMPUS_NOW")
     if override:
         value = datetime.fromisoformat(override)
         if value.tzinfo is None:
-            raise ConfigError("POLI_NOW debe incluir zona horaria")
+            raise ConfigError("KAMPUS_NOW must include a time zone")
         return value.astimezone(timezone.utc)
     return datetime.now(timezone.utc)

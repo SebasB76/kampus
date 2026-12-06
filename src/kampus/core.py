@@ -21,14 +21,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from poli import outside_links as _outside_links
-from poli import materials as _materials
-from poli import store as _store
-from poli import sync as _sync
-from poli import timefmt
-from poli.canvas import CanvasClient, InvalidTokenError, ThrottledError
-from poli.config import MOODLE, CoreConfig, lms_token, load_config, now_utc
-from poli.moodle import MoodleClient
+from kampus import outside_links as _outside_links
+from kampus import materials as _materials
+from kampus import store as _store
+from kampus import sync as _sync
+from kampus import timefmt
+from kampus.canvas import CanvasClient, InvalidTokenError, ThrottledError
+from kampus.config import MOODLE, CoreConfig, lms_token, load_config, now_utc
+from kampus.moodle import MoodleClient
 
 REFUSED_KEY = "canvas_token_refused"  # fingerprint of the token Canvas answered 401
 PAUSED_KEY = "canvas_paused_until"    # after Canvas kept throttling, no reads before this
@@ -81,7 +81,7 @@ class Campus:
         if not self.explicit:
             if self.refused_token():
                 raise InvalidTokenError(f"The {self.cfg.lms_label} token is invalid or expired (401); it won't be used "
-                                        "again until you run `poli login` with a new one.", 401)
+                                        "again until you run `kampus login` with a new one.", 401)
             paused = timefmt.parse(_store.get_meta(self.conn, PAUSED_KEY))
             if paused and self.now() < paused:
                 raise ThrottledError(f"the LMS asked to slow down; reading it again from "

@@ -1,5 +1,5 @@
 name = "Mount Orange School"
 aliases = ["Moodle demo", "demo de Moodle"]
-# Moodle's own public demo site (student / the password its login page shows): a Moodle to try poli against.
+# Moodle's own public demo site (student / the password its login page shows): a Moodle to try kampus against.
 url = "https://school.moodledemo.net"
 lms = "moodle"

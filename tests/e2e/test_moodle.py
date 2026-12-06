@@ -1,4 +1,4 @@
-"""A Moodle student's path through the installed `poli` command, against a local Moodle (fake_moodle.py).
+"""A Moodle student's path through the installed `kampus` command, against a local Moodle (fake_moodle.py).
 
 `test_moodle_student_path`, at a Moodle whose users type a user and password:
 
@@ -29,7 +29,7 @@ from pathlib import Path
 from fake_moodle import LOGIN_BROWSER, PASSWORD, TOKEN, USER, FakeMoodle
 from test_e2e import CLI, T0, Student, at
 
-from poli import moodle as poli_moodle
+from kampus import moodle as kampus_moodle
 
 READS = {"core_webservice_get_site_info", "core_user_get_users_by_field", "core_enrol_get_users_courses",
          "core_course_get_courses_by_field", "core_course_get_contents", "core_calendar_get_calendar_events",
@@ -50,7 +50,7 @@ def student(tmp: Path, moodle: FakeMoodle) -> Student:
 def test_moodle_student_path(tmp_path):
     with FakeMoodle() as moodle:
         s = student(tmp_path / "a", moodle)
-        assert "poli login" in s.run("assignments", ok=False).stderr
+        assert "kampus login" in s.run("assignments", ok=False).stderr
 
         wrong = s.run("login", "--url", moodle.base, "--username", USER, "--stdin", stdin="otra-clave\n", ok=False)
         assert "username and password" in wrong.stderr and not (s.home / "token.env").exists()
@@ -128,7 +128,7 @@ def test_moodle_student_path(tmp_path):
         assert not moodle.leaks, f"the token left the university's host: {moodle.leaks}"
 
         mcp = subprocess.Popen([CLI, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               text=True, env={**s.env, "POLI_NOW": at(1)})
+                               text=True, env={**s.env, "KAMPUS_NOW": at(1)})
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
@@ -153,14 +153,14 @@ def test_moodle_student_path(tmp_path):
         assert not moodle.tokens_in_urls, f"the token travels in the body, never in an address: {moodle.tokens_in_urls}"
         assert s.json("logout") == {"revoked": 0}
         assert not (s.home / "token.env").exists() and TOKEN in moodle.tokens, "the app's token is left alone"
-        assert "poli login" in s.json("assignments", "--refresh", ok=False)["error"]
+        assert "kampus login" in s.json("assignments", "--refresh", ok=False)["error"]
 
 
 def test_moodle_through_the_browser(tmp_path):
     with FakeMoodle(folder="/campus", login=LOGIN_BROWSER, profile_timezone="99") as moodle:
         s = student(tmp_path / "a", moodle)
         s.env["TZ"] = "America/Bogota"
-        link = moodle.launch_link(poli_moodle.launch_url(moodle.base, moodle.public_config(), "pasaporte-e2e"))
+        link = moodle.launch_link(kampus_moodle.launch_url(moodle.base, moodle.public_config(), "pasaporte-e2e"))
         assert link.startswith("moodlemobile://token=")
 
         done = s.json("login", "--url", moodle.base + "/my/", "--stdin", stdin=link + "\n")
@@ -172,10 +172,10 @@ def test_moodle_through_the_browser(tmp_path):
         assert s.json("files", "download", str(chapter["id"]))[0]["local_path"]
 
         moodle.tokens.clear()  # the university's token lifetime ran out
-        assert "poli login" in s.json("assignments", "--refresh", minutes=30, ok=False)["error"]
+        assert "kampus login" in s.json("assignments", "--refresh", minutes=30, ok=False)["error"]
         assert s.json("status", minutes=30)["chain_cut"]
         stale = s.run("assignments", minutes=30)
-        assert "poli login" in stale.stderr and "Taller 2" in stale.stdout, "the saved copy answers meanwhile"
+        assert "kampus login" in stale.stderr and "Taller 2" in stale.stdout, "the saved copy answers meanwhile"
 
         moodle.tokens.add(TOKEN)
         s.json("login", "--stdin", minutes=31, stdin=TOKEN + "\n")  # a token as it is works too

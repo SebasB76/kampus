@@ -10,7 +10,7 @@ snapshot and appends an `events` row for:
 The catalog is every document the LMS shows, downloaded or not: the Files listing (with its
 folders), Modules (with the subheaders that split a week, «ANTES de clase…», and their outside
 links), and what Pages, the «Programa del curso», announcements (and their attachments) and
-assignments link to. Only metadata is read here; poli.materials downloads. What the catalog
+assignments link to. Only metadata is read here; kampus.materials downloads. What the catalog
 finds only by following a link (a linked file's metadata, a Page's body) costs extra reads, so
 background work gets a `budget` of them per sync and the rest waits for the next one; a course's
 first catalog read stays silent until it is complete, like every first read.
@@ -34,17 +34,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from poli import extras, timefmt
-from poli.canvas import (
+from kampus import extras, timefmt
+from kampus.canvas import (
     CanvasClient,
     CanvasError,
     InvalidTokenError,
     ThrottledError,
 )
-from poli.catalog import Refs, classify, clean_title, html_to_text, mark_duplicates, refs, term_year
-from poli.config import MOODLE, CoreConfig
-from poli.queries import quiz_info
-from poli.store import delete_meta, get_meta, set_meta
+from kampus.catalog import Refs, classify, clean_title, html_to_text, mark_duplicates, refs, term_year
+from kampus.config import MOODLE, CoreConfig
+from kampus.queries import quiz_info
+from kampus.store import delete_meta, get_meta, set_meta
 
 log = logging.getLogger(__name__)
 
@@ -743,7 +743,7 @@ def _new_comments(prev, feedback: str | None) -> list[dict]:
 
 def _syncer(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, budget: int | None) -> _Syncer:
     if cfg.lms == MOODLE:
-        from poli.moodle_sync import MoodleSyncer  # it builds on _Syncer, so it cannot be imported at the top
+        from kampus.moodle_sync import MoodleSyncer  # it builds on _Syncer, so it cannot be imported at the top
         return MoodleSyncer(conn, client, cfg, now, budget)
     return _Syncer(conn, client, cfg, now, budget)
 
