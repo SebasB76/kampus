@@ -19,6 +19,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 | How the user stands in each course, and the average needed on the rest to pass | `kampus standing --json` (`--course`, `--target 80`) |
 | Find the grading breakdown in the downloaded syllabus | `kampus standing --course ... --find-scheme --json` |
 | Save a course's grading scheme (after the user confirms it) | `kampus standing --course ... --scheme - --json` (JSON on stdin) |
+| How many more classes the user can miss (they keep the count) | `kampus attendance --json`; record with `--course X --total 32 --min 70 --absent 6`, `--missed` adds one |
 | Instructors, TAs and the user's groups | `kampus people --json` |
 | Instructors' messages in the LMS inbox | `kampus messages --json` |
 | Calendar events and peer reviews to do | `kampus calendar --json` (`--days 30`) |
@@ -58,6 +59,12 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
   {"name": "Homework", "weight": 40, "match": ["deber", "tarea"]}], "sources": ["Syllabus.pdf, page 3"]}' |
   kampus standing --course X --scheme - --json`. Weights add up to 100; `match` words pick each part's
   assignments by name. `--clear-scheme` goes back to what the LMS says.
+
+- **"How many classes can I still miss?"**: `kampus attendance --json`. No LMS gives a student their absences
+  through what kampus reads, so the user keeps the count: ask them for the classes in the term (`--total`), the
+  minimum (`--min 70`, or `--max-absent 40`; the course policies usually say it: cite them with `--source`) and
+  what they missed. `can_still_miss` is the best case; `can_still_miss_worst` counts classes not on record
+  (`--unrecorded`) as absences.
 
 ## On Moodle
 

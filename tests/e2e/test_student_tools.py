@@ -9,6 +9,10 @@ again it has nothing new, a window in days still finds them, and the MCP tool an
 takes to pass, with ungraded work never a zero and a group with no work yet wholly remaining; a target out of reach
 says so. The grading breakdown is found in the downloaded course policies with its page, saved as the course's
 scheme (a wrong one is refused with the reason), and used instead of the groups until it is cleared.
+
+`test_attendance`: the student's own class count gives the absences left (the minimum share rounded up), a worst
+case for classes not on record, the limit reached and passed; a count that can't be is refused, and the MCP tools
+read and update the same count.
 """
 
 from __future__ import annotations
@@ -105,3 +109,29 @@ def test_standing(tmp_path):
         assert json.loads(tool["content"][0]["text"])[0]["basis"] == "saved_scheme"
         assert s.json("standing", "--course", "fisica", "--clear-scheme", minutes=65)["cleared"]
         assert s.json("standing", "--course", "fisica", minutes=65)[0]["basis"] == "canvas_weighted_groups"
+
+
+def test_attendance(tmp_path):
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+        assert s.json("attendance") == []
+        physics, = s.json("attendance", "--course", "fisica", "--total", "32", "--max-absent", "40", "--absent", "5",
+                          "--held", "12", "--unrecorded", "1", "--source", "Políticas del curso.pdf, page 1")
+        assert (physics["must_attend"], physics["allowed_absences"]) == (20, 12)
+        assert (physics["can_still_miss"], physics["can_still_miss_worst"], physics["status"]) == (7, 6, "ok")
+        assert physics["classes_left"] == 20 and physics["attendance_so_far"] == 58.3
+        physics, = s.json("attendance", "--course", "fisica", "--missed")
+        assert (physics["absent"], physics["held"], physics["can_still_miss"]) == (6, 13, 6)
+
+        calculus, = s.json("attendance", "--course", "paralelo5_", "--total", "10", "--min", "70", "--absent", "3")
+        assert (calculus["must_attend"], calculus["can_still_miss"], calculus["status"]) == (7, 0, "at_limit")
+        over, = s.json("attendance", "--course", "paralelo5_", "--missed")
+        assert over["status"] == "over" and "past the limit" in s.run("attendance", "--course", "paralelo5_").stdout
+        assert "More absences" in s.json("attendance", "--course", "paralelo5_", "--held", "2", ok=False)["error"]
+        assert "one course" in s.json("attendance", "--total", "30", ok=False)["error"]
+
+        read, wrote = mcp(s, 1, ("attendance", {}), ("record_attendance", {"course": "105", "total": 16, "min_percent": 75}))
+        assert len(json.loads(read["content"][0]["text"])) == 2
+        practice, = json.loads(wrote["content"][0]["text"])
+        assert (practice["allowed_absences"], practice["can_still_miss"]) == (4, 4)

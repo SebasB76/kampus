@@ -139,6 +139,7 @@ kampus assignments --days 7            # what's due this week
 kampus announcements --course calculus # announcements of one course
 kampus grades
 kampus standing --course calculus      # what you've secured, what's left, and what you need to pass
+kampus attendance --course physics --total 32 --min 70 --absent 6   # how many more classes you can miss
 kampus files --course physics --name "week 3"
 kampus files download 12345
 kampus search "chain rule"             # search inside downloaded material
