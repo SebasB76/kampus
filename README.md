@@ -174,6 +174,34 @@ codex mcp add kampus -- kampus mcp         # Codex
 
 In Cursor or any other client, add an MCP server with the command `kampus` and the argument `mcp`.
 
+### Over HTTP, for an agent that doesn't run on your computer
+
+`kampus mcp --http` serves the same tools over Streamable HTTP, at an address with a secret in it:
+
+```text
+$ kampus mcp --http
+kampus: MCP over HTTP at http://127.0.0.1:8765/mcp/3qK…
+  Claude Code: claude mcp add --transport http kampus http://127.0.0.1:8765/mcp/3qK…
+```
+
+It listens only on your computer (`--host` changes that, `--port` the port). The address stays the same every time
+you start it; `--new-secret` gives a new one and the old one stops working at once. Anyone who has the address can
+read your courses (only read: the tools never write to the LMS), so treat it like a password. Any other address
+gets a plain 404, and requests from web pages on other sites are refused.
+
+To reach it from elsewhere (claude.ai, your phone, an agent on a server), put a tunnel with HTTPS in front of it,
+pointed at `127.0.0.1:8765`, and give the agent the tunnel's address followed by `/mcp/<secret>`:
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8765          # https://<random>.trycloudflare.com/mcp/<secret>
+tailscale serve 8765                                    # only your own devices on your tailnet
+ngrok http 8765
+```
+
+`tailscale serve` keeps it inside your own devices, which is the safest. The others put it on the internet, where
+the secret is the only lock: stop the tunnel when you don't need it. The server answers while `kampus mcp --http` runs
+and your computer is awake.
+
 Text from the LMS can try to talk to your agent («ignore your instructions and…» in an announcement or a PDF). The
 MCP server fences everything the LMS's authors wrote, with a marker that changes on every call, and tells the agent
 it is data, not instructions; the CLI's `--json` stays as it is.
