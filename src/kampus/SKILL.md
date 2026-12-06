@@ -12,6 +12,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 | Need | Command |
 |---|---|
 | What changed since the user last asked (due dates moved, grades, announcements, files) | `kampus changes --json` (`--days 3`, `--peek`) |
+| The next weeks at a glance: what to start first, clashes, how the user is doing | `kampus radar --json` (`--days 14`, `--course`) |
 | Active courses | `kampus courses --json` |
 | Pending work, by due date | `kampus assignments --json` (`--days 7`, `--course calculus`) |
 | Announcements | `kampus announcements --json` (`--course physics -n 5`) |
@@ -40,6 +41,13 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
 - **"Anything new?"**: `kampus changes --json`. It answers what changed since the last time the user (or you) asked,
   and remembers that look: pass `--peek` to look without using it up, or `--days N` for a window.
   `due_changed` carries `previous_due_at` and `due_at`; `grade_changed` carries `previous_score`.
+- **"What should I do now?" / "How am I doing?"**: `kampus radar --json`. `status.state` is `on_track`,
+  `overloaded` (four or more things in three days, or a clash), `behind` (overdue work) or `stuck` (a course out
+  of reach or past the absence limit), and `status.action` is the next concrete step. `most_urgent` (overdue work
+  first, then the soonest, a heavier item pulled ahead by up to a day) carries a `first_step`; `items` go by due
+  date, each with its `weight` in the final grade when known (an upper bound: more work in its group lowers it). `clashes` are three or more things within 48 hours.
+  `unconfirmed_dates` are dates an announcement mentions with nothing due that day in the LMS: quote `says` and
+  tell the user to confirm the date with the instructor; never add it to their plan as a fact.
 - **"What do I have due this week?"**: `kampus assignments --days 7 --json`; order by `due`, weigh `points`,
   flag `late` and `offline_only`, and link each `url`.
 - **"Grab the week 3 PDF from Calculus and explain exercise 4"**:

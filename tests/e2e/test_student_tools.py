@@ -13,6 +13,11 @@ scheme (a wrong one is refused with the reason), and used instead of the groups 
 `test_attendance`: the student's own class count gives the absences left (the minimum share rounded up), a worst
 case for classes not on record, the limit reached and passed; a count that can't be is refused, and the MCP tools
 read and update the same count.
+
+`test_radar`: the next two weeks rank what is due soonest first (a heavier item pulled ahead, never past one due
+within hours), with a first step and each item's weight; three things within two days are a clash and an
+overloaded status. Days later an overdue workshop makes the status «behind», an announcement's date with nothing due
+that day is shown as unconfirmed while one that matches the LMS is not, and absences past the limit make it «stuck».
 """
 
 from __future__ import annotations
@@ -135,3 +140,34 @@ def test_attendance(tmp_path):
         assert len(json.loads(read["content"][0]["text"])) == 2
         practice, = json.loads(wrote["content"][0]["text"])
         assert (practice["allowed_absences"], practice["can_still_miss"]) == (4, 4)
+
+
+def test_radar(tmp_path):
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+        radar = s.json("radar")
+        assert radar["most_urgent"]["title"] == "Deber 2: Continuidad" and radar["most_urgent"]["first_step"]
+        assert radar["status"]["state"] == "overloaded" and "Deber 2" in radar["status"]["action"], \
+            "the action starts with what is due soonest, even outside the clash"
+        assert radar["clashes"][0]["items"] == ["Taller 3: Derivadas", "Práctica 4: Regla de la cadena", "Examen parcial"]
+        exam = next(i for i in radar["items"] if i["title"] == "Examen parcial")
+        assert exam["kind"] == "in_person" and exam["weight"] == 58.33
+        assert {i["course_id"] for i in radar["next_by_course"]} == {101, 102, 103}
+
+        canvas.state = "state3"
+        later = 2 * 24 * 60 + 210  # Wednesday 10:00
+        s.run("sync", minutes=later)
+        physics = s.json("radar", "--course", "fisica", minutes=later + 1)
+        assert physics["status"]["state"] == "behind" and "Taller 2: Movimiento parabólico" in physics["status"]["action"]
+        assert physics["most_urgent"]["late"] and physics["most_urgent"]["title"] == "Taller 2: Movimiento parabólico"
+        assert [(u["date"], u["announcement"]) for u in physics["unconfirmed_dates"]] == [
+            ("2026-10-05", "Lección 2 y laboratorio")], "«el viernes 2» matches the lab report due that day"
+        assert "lunes 5 de octubre" in physics["unconfirmed_dates"][0]["says"]
+        text = s.run("radar", "--course", "fisica", minutes=later + 1).stdout
+        assert text.startswith("⏰ Behind") and "check them" in text
+
+        s.run("attendance", "--course", "fisica", "--total", "10", "--min", "80", "--absent", "3", minutes=later + 2)
+        tool, = mcp(s, later + 3, ("radar", {"days": 7}))
+        stuck = json.loads(tool["content"][0]["text"])["status"]
+        assert stuck["state"] == "stuck" and "FÍSICA" in stuck["action"], stuck

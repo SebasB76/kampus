@@ -10,6 +10,7 @@
     kampus skill                    print the Claude Code skill
 
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
+    kampus radar [--days 14]        the next weeks: most urgent with a first step, clashes, how you're doing
     kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
     kampus attendance --course X --total 32 --min 70 --absent 6   how many more classes you can miss
     kampus courses | assignments | announcements | grades | people | messages | calendar | forums
@@ -34,8 +35,8 @@ from importlib import resources
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, changes, grading, materials, moodle, moodle_sync, ocr, queries,
-                    renewal, schedule, search, timefmt, universities)
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, changes, grading, materials, moodle, moodle_sync, ocr,
+                    planner, queries, renewal, schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -101,6 +102,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("assignments", parents=[common], help="work not handed in yet, by due date")
     p.add_argument("--course", dest="course", help="part of the course name or code")
     p.add_argument("--days", dest="days", type=int, help="only what's due in the next N days")
+
+    p = sub.add_parser("radar", parents=[common], help="the next weeks at a glance, and how you're doing")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--days", dest="days", type=int, default=14, help="how far ahead (default 14)")
 
     p = sub.add_parser("announcements", parents=[common], help="recent announcements")
     p.add_argument("--course", dest="course")
@@ -241,6 +246,44 @@ def render_changes(data, campus: Campus) -> str:
         detail = change_detail(c, tz).strip()
         lines.append(f"  {CHANGE_ICON.get(c['kind'], '•')} {c['label'].capitalize()}: {c['title']}"
                      + (f" — {detail}" if detail else "") + (f"\n    {c['url']}" if c.get("url") else ""))
+    return "\n".join(lines)
+
+
+STATE_ICON = {"on_track": "✅", "behind": "⏰", "overloaded": "⚠", "stuck": "🆘"}
+KIND_TAG = {"quiz": "quiz", "in_person": "in person", "exam": "exam", "event": "event", "peer_review": "peer review"}
+
+
+def render_state(s: dict) -> str:
+    return f"{STATE_ICON[s['state']]} {s['label'].capitalize()} ({s['reason']}). {s['action']}"
+
+
+def _item_line(i: dict, campus: Campus) -> str:
+    tags = [KIND_TAG[i["kind"]]] if i["kind"] in KIND_TAG else []
+    if i["late"]:
+        tags.append("LATE")
+    if i["weight"]:
+        tags.append(f"up to {_pts(i['weight'])} pts of the final")
+    tag = f" [{', '.join(tags)}]" if tags else ""
+    return (f"{timefmt.human(i['due'], campus.cfg.tz)} ({timefmt.until(i['due'], campus.now())}) — "
+            f"{i['course']}: {i['title']}{tag}")
+
+
+def render_radar(data, campus: Campus) -> str:
+    tz = campus.cfg.tz
+    lines = [render_state(data["status"])]
+    u = data["most_urgent"]
+    if u:
+        lines += ["", f"Most urgent: {_item_line(u, campus)}", f"  First step: {u['first_step']}", f"  {u['url']}"]
+    if data["clashes"]:
+        lines += ["", "Clashes:"] + [f"  {timefmt.human(c['from'], tz)} → {timefmt.human(c['to'], tz)}: "
+                                     f"{len(c['items'])} things ({', '.join(c['items'])})" for c in data["clashes"]]
+    if data["items"]:
+        lines += ["", f"Next {data['days']} days:"] + [f"  {_item_line(i, campus)}" for i in data["items"]]
+    else:
+        lines += ["", f"Nothing due in the next {data['days']} days."]
+    if data["unconfirmed_dates"]:
+        lines += ["", "Dates the announcements mention, with nothing due that day in the LMS (check them):"]
+        lines += [f"  {u['date']} — {u['course']}: «{u['says']}» ({u['announcement']})" for u in data["unconfirmed_dates"]]
     return "\n".join(lines)
 
 
@@ -869,6 +912,9 @@ def run(args, campus: Campus) -> int:
 
     if cmd == "courses":
         _out(queries.courses(conn), as_json, render_courses)
+    elif cmd == "radar":
+        _out(planner.radar(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
+                           days=args.days), as_json, lambda d: render_radar(d, campus))
     elif cmd == "changes":
         _out(changes.since_last_look(conn, campus.now(), ids, days=args.days, peek=args.peek), as_json,
              lambda d: render_changes(d, campus))
