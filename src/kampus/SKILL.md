@@ -13,6 +13,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 |---|---|
 | What changed since the user last asked (due dates moved, grades, announcements, files) | `kampus changes --json` (`--days 3`, `--peek`) |
 | Today at a glance: status, due today and tomorrow, what's new since the last brief | `kampus brief --json` (`--peek`) |
+| A course's material by week (files, pages, videos, what's due) | `kampus week --course X --json` (`--week 3`, `--weeks 1-6`, `--exam`) |
 | This week as one must-do a day, and a page the user keeps open | `kampus plan --json` (`--open`) |
 | The user handed something in outside the LMS (on paper, by email) | `kampus done <id> --json` (`--undo`) |
 | The next weeks at a glance: what to start first, clashes, how the user is doing | `kampus radar --json` (`--days 14`, `--course`) |
@@ -48,6 +49,16 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
   `today` (times in the user's zone) and `tomorrow`, then `new.summary` and the `highlights` worth a line (a
   grade, a due date moved, an announcement). Keep it to a few lines. To get it every morning as a desktop
   notification, the user runs `kampus brief --install` (`--at 06:45` for another time; `--uninstall` stops it).
+- **"Make me a study guide for week 3 of Calculus"**: `kampus week --course calculus --week 3 --json` lists that
+  week's files (`file_id`, `downloaded`), pages, links and videos, and what's due. `files download` what isn't
+  downloaded, read every page, and write: **must know** (definitions, formulas, procedures, written out), **must
+  understand** (the ideas behind them), **good to know**, and **5 self-test questions** with the answers at the end.
+  Cite file and page for each point. Weeks come from the module names when the course uses them (`basis: names`),
+  else from the term's dates (`basis: dates`): with dates, say the match is approximate.
+- **"Cheat sheet for the exam"**: `kampus week --course X --exam --json` names the next exam and the weeks it likely
+  covers (from the week after the previous exam). Read the course's announcements first: what the instructor said
+  the exam covers, or whether a formula sheet is allowed, wins. Then one dense page by topic: formulas with their
+  conditions, definitions, step-by-step procedures, traps, a tiny worked example each, with file and page.
 - **"Plan my week"**: `kampus plan --json`. Each of `days` has one `must_do` (its `action`, the item and a
   `first_step`) and everything else `due` that day: heavy work starts two days early, exams get review days and
   are the must-do of their day, work due before noon is done the day before. It also writes a page (`path`) that

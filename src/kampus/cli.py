@@ -10,6 +10,7 @@
     kampus skill                    print the Claude Code skill
 
     kampus brief [--notify] [--install [--at 07:00] | --uninstall]   today at a glance, as a notification too
+    kampus week [--course X] [--week N | --weeks 1-6 | --exam]   a course's material by week, and what's due
     kampus plan [--open]            this week's plan, one must-do a day, as a page that updates on every sync
     kampus done <assignment> [--undo]   you handed it in outside the LMS: it leaves pending, radar and the plan
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
@@ -41,7 +42,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, changes, grading, materials, moodle, moodle_sync, ocr,
-                    plan, planner, queries, renewal, schedule, search, timefmt, universities)
+                    plan, planner, queries, renewal, schedule, search, timefmt, universities, week)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -109,6 +110,13 @@ def build_parser() -> argparse.ArgumentParser:
                        help="show it as a notification every morning (at 07:00, or --at)")
     group.add_argument("--uninstall", dest="uninstall", action="store_true", help="stop the morning notification")
     p.add_argument("--at", dest="at", default=schedule.DEFAULT_TIME, help="time of day for --install, HH:MM")
+
+    p = sub.add_parser("week", parents=[common], help="a course's material by week: files, pages, what's due")
+    p.add_argument("--course", dest="course")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--week", dest="week", type=int, help="this week number (default: the current one)")
+    which.add_argument("--weeks", dest="weeks", help="a range, e.g. 1-6")
+    which.add_argument("--exam", action="store_true", help="the weeks the next exam covers (one course)")
 
     p = sub.add_parser("plan", parents=[common], help="this week's plan: one must-do a day, as a page that updates itself")
     p.add_argument("--open", dest="open", action="store_true", help="open the page in your browser")
@@ -343,6 +351,45 @@ def render_brief(data, campus: Campus) -> str:
     if data["unconfirmed_dates"]:
         lines += ["", f"{len(data['unconfirmed_dates'])} date(s) in the announcements aren't in the LMS: "
                       "`kampus radar` lists them."]
+    return "\n".join(lines)
+
+
+def render_week(data, campus: Campus) -> str:
+    tz, lines = campus.cfg.tz, []
+    if isinstance(data, dict):
+        e, p = data["exam"], data["previous_exam"]
+        lines += [f"Next exam: {e['title']}, {timefmt.human(e['due'], tz)}. It likely covers weeks "
+                  f"{data['weeks'][0]} to {data['weeks'][1]}" + (f" (since {p['title']})." if p else "."),
+                  "Check the announcements: when the instructor says what it covers, that wins.", ""]
+        data = data["courses"]
+    for c in data:
+        if not c["weeks"]:
+            lines += [f"{c['course']}: {c.get('note') or 'nothing to show.'}", ""]
+            continue
+        basis = "by the module names" if c["basis"] == "names" else "by date, from the term's start"
+        for w in c["weeks"]:
+            span = ""
+            if w["from"]:
+                a, b = date.fromisoformat(w["from"]), date.fromisoformat(w["to"])
+                span = f" ({timefmt.MONTHS[a.month - 1]} {a.day} – {timefmt.MONTHS[b.month - 1]} {b.day})"
+            now = " · this week" if w["week"] == c["current_week"] else ""
+            if not (w["files"] or w["items"] or w["due"]):
+                lines.append(f"{c['course']} — week {w['week']}{span}{now}: nothing in the LMS.")
+                continue
+            lines.append(f"{c['course']} — week {w['week']}{span}{now}, {basis}")
+            for f in w["files"]:
+                state = f"{f['pages']} pages, downloaded" if f["downloaded"] and f["pages"] else \
+                    "downloaded" if f["downloaded"] else "not downloaded"
+                lines.append(f"  📄 {f['file']} ({state}) — id {f['file_id']}")
+            for i in w["items"]:
+                lines.append(f"  {'▶' if i['kind'] == 'video' else '🔗' if i['kind'] == 'link' else '•'} "
+                             f"{i['title']} ({i['kind']})" + (f"\n    {i['url']}" if i.get("url") else ""))
+            for a in w["due"]:
+                lines.append(f"  📝 Due {timefmt.human(a['due'], tz)}: {a['title']}" + (" ✓" if a["submitted"] else ""))
+            lines.append("")
+    missing = [f["file_id"] for c in data for w in c["weeks"] for f in w["files"] if not f["downloaded"]]
+    if missing:
+        lines.append(f"To read them: kampus files download {' '.join(map(str, missing[:12]))}")
     return "\n".join(lines)
 
 
@@ -996,6 +1043,8 @@ def run(args, campus: Campus) -> int:
     elif cmd == "radar":
         _out(planner.radar(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
                            days=args.days), as_json, lambda d: render_radar(d, campus))
+    elif cmd == "week":
+        return week_command(args, campus, ids)
     elif cmd == "plan":
         return plan_command(args, campus)
     elif cmd == "done":
@@ -1050,6 +1099,30 @@ def run(args, campus: Campus) -> int:
             results = download(campus, [f["id"] for f in targets])
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
+    return 0
+
+
+def week_command(args, campus: Campus, ids: list[int] | None) -> int:
+    conn, now, tz = campus.conn, campus.now(), campus.cfg.tz
+    exam = None
+    first = last = args.week
+    if args.weeks:
+        try:
+            first, last = _parse_range(args.weeks)
+        except ValueError:
+            first = None
+        if first is None or last is None or first > last:
+            raise UsageError("--weeks takes a range like 1-6.")
+    try:
+        if args.exam:
+            exam = week.exam_weeks(conn, now, tz, _one_course(ids, "--exam"), campus.cfg.lms)
+            first, last = exam["weeks"]
+        data = week.material(conn, now, tz, ids, first, last)
+    except week.WeekError as exc:
+        raise UsageError(str(exc)) from None
+    if exam:
+        data = {**exam, "courses": data}
+    _out(data, getattr(args, "json", False), lambda d: render_week(d, campus))
     return 0
 
 

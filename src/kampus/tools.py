@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import sys
 
-from kampus import Campus, __version__, attendance, brief, changes, grading, plan, planner, queries, renewal, search
+from kampus import (Campus, __version__, attendance, brief, changes, grading, plan, planner, queries, renewal, search,
+                    week)
 from kampus import store
 from kampus.canvas import CanvasError
 from kampus.config import ConfigError, now_utc
-from kampus.mcp import Server, Tool, ToolError
+from kampus.mcp import Prompt, Server, Tool, ToolError
 
 INSTRUCTIONS = """Read-only access to the student's courses at {university}, through its {lms} ("the LMS"). Answer in
 the language the student writes in, and link each item's `url`. `course` filters accept any fragment of a course's name or
@@ -18,6 +19,34 @@ tell the student to do it themselves at the item's `url`."""
 
 COURSE = {"type": "string", "description": "Fragment of the course name or code, e.g. 'calculo'"}
 LIMIT = {"type": "integer", "minimum": 1, "maximum": 50}
+
+STUDY_GUIDE = """Make me a study guide for {what} of {course}, from the course's own material.
+
+1. Call `week` with course "{course}"{week_arg}: it lists that week's files, pages, links and videos, and what is due.
+2. `download_files` the files not downloaded yet, then `read_file` each one, every page. Videos and outside links
+   can't be read: list them as "watch" or "open" items with their url.
+3. Write the guide in my language, with these parts:
+   - **Must know**: the definitions, formulas, theorems and procedures the material insists on, each written out.
+   - **Must understand**: the ideas behind them, in plain words, and how they connect.
+   - **Good to know**: details and examples worth a look if there is time.
+   - **Test yourself**: 5 questions of the kind the material prepares for (at least one worked problem), with the
+     answers at the very end.
+   Cite every point with the file's name and page, and link its url.
+4. If the material is thin (slide titles only, nothing downloaded can be read), say so plainly; anything you add from
+   general knowledge is marked as not from the course."""
+
+CHEAT_SHEET = """Make me a one-page cheat sheet for the next exam of {course}{exam_note}.
+
+1. Call `week` with course "{course}" and `exam: true`: it names the next exam and the weeks it likely covers, with
+   their material.{weeks_note} Then read `announcements` for the course: when the instructor said what the exam
+   covers, or whether a formula sheet is allowed, that wins over the calendar.
+2. `download_files` the files not downloaded yet and `read_file` them; `search_material` helps find a topic across
+   them.
+3. Write ONE page, dense and ordered by topic: formulas with their conditions, key definitions, step-by-step
+   procedures for the typical problems, the traps the material warns about, and one tiny worked example per topic.
+   Cite file and page beside each block.
+4. Say at the top which weeks and files it covers, and what you couldn't read. If the rules on formula sheets aren't
+   known, say so: I'll check before taking it in."""
 
 
 def build(campus: Campus) -> Server:
@@ -67,6 +96,21 @@ def build(campus: Campus) -> Server:
             raise ToolError(str(exc)) from exc
         return attendance.overview(campus.conn, found)
 
+    def week_tool(args: dict):
+        try:
+            if args.get("exam"):
+                found = ids(args) or []
+                if len(found) != 1:
+                    raise ToolError("`exam` is for one course: `course` must match exactly one.")
+                exam = week.exam_weeks(campus.conn, campus.now(), campus.cfg.tz, found[0], campus.cfg.lms)
+                return {**exam, "courses": week.material(campus.conn, campus.now(), campus.cfg.tz, found,
+                                                         *exam["weeks"])}
+            first = args.get("week") or args.get("first")
+            last = args.get("week") or args.get("last") or first
+            return week.material(campus.conn, campus.now(), campus.cfg.tz, ids(args), first, last)
+        except week.WeekError as exc:
+            raise ToolError(str(exc)) from exc
+
     def mark_done(args: dict):
         found = queries.assignment(campus.conn, campus.now(), int(args["assignment_id"]))
         undo = bool(args.get("undo"))
@@ -100,6 +144,14 @@ def build(campus: Campus) -> Server:
              reading(lambda a: brief.brief(campus.conn, campus.now(), campus.cfg.tz, campus.cfg.lms,
                                            campus.cfg.passing_grade, ids(a), peek=bool(a.get("peek")))),
              {"course": COURSE, "peek": {"type": "boolean", "description": "Look without marking the news as seen"}}),
+        Tool("week", "A course's material by week: the files (with `file_id` and whether they're downloaded), pages, "
+             "links and videos of that week, and the assignments due in its dates. Weeks come from the module, "
+             "section or folder names («Semana 3») when the course uses them (`basis: names`), else from the term's "
+             "start (`basis: dates`). `week` picks one (default: the current), `first`/`last` a range, and `exam: "
+             "true` the weeks the next exam of one course likely covers (from the week after the previous exam).",
+             reading(week_tool), {"course": COURSE, "week": {"type": "integer", "minimum": 1},
+                                  "first": {"type": "integer", "minimum": 1},
+                                  "last": {"type": "integer", "minimum": 1}, "exam": {"type": "boolean"}}),
         Tool("plan", "This week as one must-do per day (`days`, each with `must_do`: an `action`, the item and a "
              "`first_step`, and everything else `due` that day): heavy work starts two days early, exams get review "
              "days, work due before noon is done the day before. `page` is the HTML page the student keeps, when "
@@ -209,7 +261,35 @@ def build(campus: Campus) -> Server:
     for tool in tools:
         tool.read_only = tool.name not in ("download_files", "sync", "save_grading_scheme", "record_attendance",
                                          "mark_done")
-    return Server("kampus", __version__, tools, INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label), before_call=lambda: keep_alive(campus))
+    return Server("kampus", __version__, tools,
+                  INSTRUCTIONS.format(university=campus.cfg.university, lms=campus.cfg.lms_label),
+                  before_call=lambda: keep_alive(campus), prompts=prompts())
+
+
+def prompts() -> list[Prompt]:
+    """Ready-made requests the client offers as commands; each tells the agent which tools to use."""
+    course = {"name": "course", "description": "Part of the course's name, e.g. 'calculo'", "required": True}
+
+    def study_guide(a: dict) -> str:
+        n = str(a.get("week") or "").strip()
+        return STUDY_GUIDE.format(course=a["course"], what=f"week {n}" if n else "this week",
+                                  week_arg=f" and week {n}" if n else " (the current week)")
+
+    def cheat_sheet(a: dict) -> str:
+        weeks = str(a.get("weeks") or "").strip()
+        return CHEAT_SHEET.format(
+            course=a["course"], exam_note=f" ({a['exam']})" if a.get("exam") else "",
+            weeks_note=(f" I say it covers weeks {weeks}: call `week` with first and last for those instead."
+                        if weeks else ""))
+
+    return [
+        Prompt("study_guide", "A study guide for one week of a course, from its own material, with self-test "
+               "questions and file + page citations.", study_guide,
+               [course, {"name": "week", "description": "Week number (default: the current one)"}]),
+        Prompt("exam_cheatsheet", "A one-page cheat sheet for a course's next exam, from the weeks it covers.",
+               cheat_sheet, [course, {"name": "exam", "description": "Which exam, if not the next one"},
+                             {"name": "weeks", "description": "The weeks it covers, e.g. 1-6, if you know"}]),
+    ]
 
 
 def keep_alive(campus: Campus) -> None:

@@ -137,6 +137,7 @@ To add yours, copy one of those files with your university's name and open a pul
 kampus changes                         # what changed since you last asked: due dates moved, grades, files…
 kampus brief                           # today at a glance: what's due, what's new, how you're doing
 kampus brief --install                 # …as a desktop notification every morning at 07:00 (--at 06:45)
+kampus week --course calculus --week 3 # that week's material and what's due (--exam: what the next exam covers)
 kampus plan --open                     # this week, one must-do a day, as a page that updates on every sync
 kampus done "lab report"               # you handed it in outside the LMS: it leaves your pending list
 kampus radar                           # the next two weeks: what to start first, clashes, how you're doing
@@ -167,6 +168,10 @@ codex mcp add kampus -- kampus mcp         # Codex
 ```
 
 In Cursor or any other client, add an MCP server with the command `kampus` and the argument `mcp`.
+
+Besides its tools, the server offers two ready-made requests (MCP prompts; Claude Code lists them as
+`/mcp__kampus__study_guide` and `/mcp__kampus__exam_cheatsheet`): a study guide for one week of a course, and a
+one-page cheat sheet for a course's next exam, both built from the course's own files with page citations.
 
 If you'd rather have your agent use the CLI, there is a skill for Claude Code:
 
