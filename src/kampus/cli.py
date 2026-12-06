@@ -9,6 +9,7 @@
     kampus mcp                      MCP server over stdio (Claude Code, Codex, Cursor...)
     kampus skill                    print the Claude Code skill
 
+    kampus brief [--notify] [--install [--at 07:00] | --uninstall]   today at a glance, as a notification too
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
     kampus radar [--days 14]        the next weeks: most urgent with a first step, clashes, how you're doing
     kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
@@ -30,12 +31,13 @@ import logging
 import re
 import secrets
 import sys
+from datetime import date
 from importlib import resources
 
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, changes, grading, materials, moodle, moodle_sync, ocr,
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, changes, grading, materials, moodle, moodle_sync, ocr,
                     planner, queries, renewal, schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
@@ -93,6 +95,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("skill", help="print the Claude Code skill")
 
     sub.add_parser("courses", parents=[common], help="active courses")
+
+    p = sub.add_parser("brief", parents=[common], help="today at a glance: what's due, what's new, how you're doing")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--notify", action="store_true", help="also show it as a desktop notification")
+    p.add_argument("--peek", action="store_true", help="don't mark what's new as seen by the brief")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--install", dest="install", action="store_true",
+                       help="show it as a notification every morning (at 07:00, or --at)")
+    group.add_argument("--uninstall", dest="uninstall", action="store_true", help="stop the morning notification")
+    p.add_argument("--at", dest="at", default=schedule.DEFAULT_TIME, help="time of day for --install, HH:MM")
 
     p = sub.add_parser("changes", parents=[common], help="what changed since you last asked")
     p.add_argument("--course", dest="course")
@@ -284,6 +296,40 @@ def render_radar(data, campus: Campus) -> str:
     if data["unconfirmed_dates"]:
         lines += ["", "Dates the announcements mention, with nothing due that day in the LMS (check them):"]
         lines += [f"  {u['date']} — {u['course']}: «{u['says']}» ({u['announcement']})" for u in data["unconfirmed_dates"]]
+    return "\n".join(lines)
+
+
+def render_brief(data, campus: Campus) -> str:
+    tz = campus.cfg.tz
+    day = date.fromisoformat(data["date"])
+    lines = [f"{data['weekday']} {timefmt.MONTHS[day.month - 1]} {day.day}", render_state(data["status"])]
+    for title, items in (("Overdue", data["overdue"]), ("Today", data["today"]), ("Tomorrow", data["tomorrow"])):
+        if items:
+            lines += ["", f"{title}:"] + [f"  {_item_line(i, campus)}" for i in items]
+    if not (data["overdue"] or data["today"] or data["tomorrow"]):
+        lines += ["", "Nothing due today or tomorrow."]
+    u = data["most_urgent"]
+    if u:
+        lines += ["", f"Start with: {u['title']} ({u['course']}) — {u['first_step']}"]
+    if data["clashes"]:
+        c = data["clashes"][0]
+        lines.append(f"Heads up: {len(c['items'])} things between {timefmt.human(c['from'], tz)} and "
+                     f"{timefmt.human(c['to'], tz)}.")
+    new = data["new"]
+    if new["summary"]:
+        lines += ["", f"New since {timefmt.human(new['since'], tz)}: {new['summary']}"]
+        for c in new["highlights"][:8]:
+            detail = change_detail(c, tz).strip()
+            lines.append(f"  {CHANGE_ICON.get(c['kind'], '•')} {c['course'] or 'Your account'}: {c['title']}"
+                         + (f" — {detail}" if detail else ""))
+        if len(new["highlights"]) > 8:
+            lines.append(f"  … and {len(new['highlights']) - 8} more: `kampus changes --days 1`")
+    else:
+        lines += ["", "Nothing new in your courses " + ("since the last brief." if new["since_last_brief"]
+                                                        else "in the last day.")]
+    if data["unconfirmed_dates"]:
+        lines += ["", f"{len(data['unconfirmed_dates'])} date(s) in the announcements aren't in the LMS: "
+                      "`kampus radar` lists them."]
     return "\n".join(lines)
 
 
@@ -592,6 +638,7 @@ def render_status(data) -> str:
         lines.append("⚠ Token saved, but it has never been renewed yet: run `kampus renew`.")
     if data["renews"]:
         lines.append(f"Automatic renewal: {data['schedule'] or 'not installed (`kampus renew --install`)'}")
+    lines.append(f"Morning brief: {data['brief'] or 'off (`kampus brief --install`)'}")
     lines.append(f"Last read of the LMS: {timefmt.human(data['last_sync'], data['tz']) if data['last_sync'] else 'never'}")
     return "\n".join(lines)
 
@@ -843,6 +890,8 @@ def account(args) -> int:
         deleted = renewal.revoke(cfg, now_utc()) if not on_moodle and _token_saved(cfg.lms) else 0
         secrets_path().unlink(missing_ok=True)
         removed = schedule.uninstall()
+        if schedule.installed(schedule.BRIEF):
+            removed += " " + schedule.uninstall(schedule.BRIEF)
         _out({"revoked": deleted}, as_json,
              lambda d: ("Done: deleted the token from this machine. It stays alive on Moodle, because it's the same "
                         "one the Moodle app on your phone uses." if on_moodle else
@@ -880,7 +929,8 @@ def account(args) -> int:
             "server_fixed": meta.get(renewal.DISABLED) == "server-fixed",
             "renewed_at": meta.get(renewal.CURRENT_CREATED) if meta.get(renewal.CURRENT_FINGERPRINT) == fingerprint
             else None,
-            "schedule": schedule.installed(), "last_sync": meta.get("last_sync")}
+            "schedule": schedule.installed(), "brief": schedule.installed(schedule.BRIEF),
+            "last_sync": meta.get("last_sync")}
     _out(data, as_json, lambda d: render_status({**d, "tz": cfg.tz}))
     return 0
 
@@ -905,6 +955,9 @@ def run(args, campus: Campus) -> int:
         _out(data, as_json, render_ocr)
         return 0
 
+    if cmd == "brief" and (args.install or args.uninstall):
+        return brief_schedule(args)
+
     if cmd not in ("search", "attendance") and not (cmd == "files" and args.action == "read"):
         _refresh(campus, args)
     conn = campus.conn
@@ -915,6 +968,15 @@ def run(args, campus: Campus) -> int:
     elif cmd == "radar":
         _out(planner.radar(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
                            days=args.days), as_json, lambda d: render_radar(d, campus))
+    elif cmd == "brief":
+        data = brief.brief(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
+                           peek=args.peek)
+        if args.notify:
+            failed = brief.notify(data["notification"])
+            data["notified"] = failed is None
+            if failed:
+                print(f"⚠ Couldn't show the notification: {failed}", file=sys.stderr)
+        _out(data, as_json, lambda d: render_brief(d, campus))
     elif cmd == "changes":
         _out(changes.since_last_look(conn, campus.now(), ids, days=args.days, peek=args.peek), as_json,
              lambda d: render_changes(d, campus))
@@ -957,6 +1019,20 @@ def run(args, campus: Campus) -> int:
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
     return 0
+
+
+def brief_schedule(args) -> int:
+    as_json = getattr(args, "json", False)
+    if args.uninstall:
+        message = schedule.uninstall(schedule.BRIEF)
+    else:
+        try:
+            at = schedule.parse_time(args.at)
+        except ValueError as exc:
+            raise UsageError(str(exc)) from None
+        message = schedule.install(schedule.BRIEF, at)
+    _out({"schedule": schedule.installed(schedule.BRIEF)}, as_json, lambda d: message)
+    return 1 if message.startswith("⚠") else 0
 
 
 def _one_course(ids: list[int] | None, what: str) -> int:

@@ -3,8 +3,9 @@
 A sync appends an event for every change it notices (a new assignment, a due date moved, a grade posted, an
 announcement, a file); the first read of each course stays silent, so nothing here is history the student never
 saw happen. `kampus changes` shows the events since the last time the student asked, and remembers the newest one
-shown (`SEEN_KEY`): asking again right away answers «nothing new». A window in days, or one course, is a look
-that does not move that mark.
+shown (its `mark`): asking again right away answers «nothing new». A window in days, or one course, is a look
+that does not move that mark. The morning brief keeps a mark of its own, so a brief that went out does not use up
+what `kampus changes` would show, and the other way round.
 """
 
 from __future__ import annotations
@@ -16,8 +17,6 @@ from datetime import datetime, timedelta
 from kampus import timefmt
 from kampus.store import get_meta, set_meta
 
-SEEN_KEY = "changes_seen_event"  # id of the newest event `kampus changes` already showed
-SEEN_AT = "changes_seen_at"      # and when it showed it
 FIRST_LOOK = timedelta(days=7)   # what a first `kampus changes` goes back over
 
 LABEL = {
@@ -72,18 +71,21 @@ def changes(conn: sqlite3.Connection, now: datetime, ids: list[int] | None = Non
 
 
 def since_last_look(conn: sqlite3.Connection, now: datetime, ids: list[int] | None = None, *,
-                    days: float | None = None, peek: bool = False) -> dict:
+                    days: float | None = None, peek: bool = False, mark: str = "changes",
+                    first_look: timedelta = FIRST_LOOK) -> dict:
     """What `kampus changes` answers. Without `days` or a course, the events since the last time it was asked
-    (a first time: the last week), and that look is remembered unless `peek`."""
-    seen = get_meta(conn, SEEN_KEY)
+    (a first time: `first_look`), and that look is remembered unless `peek`. The meta keys `<mark>_seen_event`
+    (the newest event shown) and `<mark>_seen_at` (when) hold it."""
+    seen_key, seen_at = f"{mark}_seen_event", f"{mark}_seen_at"
+    seen = get_meta(conn, seen_key)
     moves_mark = not peek and days is None and ids is None
     remembered = days is None and seen is not None
     if days is None and seen is None:
-        days = FIRST_LOOK.days
+        days = first_look.total_seconds() / 86400
     found = changes(conn, now, ids, days=days, after_id=int(seen) if remembered else None)
-    since = get_meta(conn, SEEN_AT) if remembered else timefmt.iso(now - timedelta(days=days))
+    since = get_meta(conn, seen_at) if remembered else timefmt.iso(now - timedelta(days=days))
     if moves_mark:
-        set_meta(conn, SEEN_KEY, str(conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]))
-        set_meta(conn, SEEN_AT, timefmt.iso(now))
+        set_meta(conn, seen_key, str(conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]))
+        set_meta(conn, seen_at, timefmt.iso(now))
         conn.commit()
     return {"since": since, "since_last_look": remembered, "changes": found}
