@@ -10,6 +10,8 @@
     kampus skill                    print the Claude Code skill
 
     kampus brief [--notify] [--install [--at 07:00] | --uninstall]   today at a glance, as a notification too
+    kampus plan [--open]            this week's plan, one must-do a day, as a page that updates on every sync
+    kampus done <assignment> [--undo]   you handed it in outside the LMS: it leaves pending, radar and the plan
     kampus changes [--days N] [--peek]   what changed since you last asked (due dates moved, grades, files…)
     kampus radar [--days 14]        the next weeks: most urgent with a first step, clashes, how you're doing
     kampus standing [--target 70]   how you stand in each course and what you need on the rest to pass
@@ -30,6 +32,7 @@ import json
 import logging
 import re
 import secrets
+import subprocess
 import sys
 from datetime import date
 from importlib import resources
@@ -38,10 +41,11 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, changes, grading, materials, moodle, moodle_sync, ocr,
-                    planner, queries, renewal, schedule, search, timefmt, universities)
+                    plan, planner, queries, renewal, schedule, search, timefmt, universities)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
+from kampus import store
 from kampus.store import connect, delete_meta, set_meta
 
 ADDRESS = re.compile(r"https?://\S+|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?(/\S*)?", re.IGNORECASE)
@@ -105,6 +109,15 @@ def build_parser() -> argparse.ArgumentParser:
                        help="show it as a notification every morning (at 07:00, or --at)")
     group.add_argument("--uninstall", dest="uninstall", action="store_true", help="stop the morning notification")
     p.add_argument("--at", dest="at", default=schedule.DEFAULT_TIME, help="time of day for --install, HH:MM")
+
+    p = sub.add_parser("plan", parents=[common], help="this week's plan: one must-do a day, as a page that updates itself")
+    p.add_argument("--open", dest="open", action="store_true", help="open the page in your browser")
+
+    p = sub.add_parser("done", parents=[common],
+                       help="you handed an assignment in outside the LMS: take it off pending, radar and the plan")
+    p.add_argument("assignment", nargs="+", help="its id, or words of its name (\"taller 2\")")
+    p.add_argument("--course", dest="course")
+    p.add_argument("--undo", action="store_true", help="put it back as not handed in")
 
     p = sub.add_parser("changes", parents=[common], help="what changed since you last asked")
     p.add_argument("--course", dest="course")
@@ -330,6 +343,21 @@ def render_brief(data, campus: Campus) -> str:
     if data["unconfirmed_dates"]:
         lines += ["", f"{len(data['unconfirmed_dates'])} date(s) in the announcements aren't in the LMS: "
                       "`kampus radar` lists them."]
+    return "\n".join(lines)
+
+
+def render_plan(data, campus: Campus) -> str:
+    lines = [render_state(data["status"]), ""]
+    for n, d in enumerate(data["days"]):
+        day = date.fromisoformat(d["date"])
+        label = "Today" if n == 0 else "Tomorrow" if n == 1 else f"{d['weekday'][:3]} {day.day}"
+        m = d["must_do"]
+        lines.append(f"{label:>9}: " + (f"{m['action']} — {m['course']}" if m else "nothing must get done"))
+        others = [i for i in d["due"] if not (m and i["id"] == m["id"] and i["kind"] == m["item_kind"])]
+        lines += [f"{'':>11}also: {i['title']} ({i['course']})" for i in others]
+    if data["later"]:
+        lines += ["", "After this week: " + "; ".join(i["title"] for i in data["later"])]
+    lines += ["", f"The page: {data['path']} (it updates on every sync)"]
     return "\n".join(lines)
 
 
@@ -968,6 +996,10 @@ def run(args, campus: Campus) -> int:
     elif cmd == "radar":
         _out(planner.radar(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
                            days=args.days), as_json, lambda d: render_radar(d, campus))
+    elif cmd == "plan":
+        return plan_command(args, campus)
+    elif cmd == "done":
+        return done_command(args, campus, ids)
     elif cmd == "brief":
         data = brief.brief(conn, campus.now(), campus.cfg.tz, campus.cfg.lms, campus.cfg.passing_grade, ids,
                            peek=args.peek)
@@ -1018,6 +1050,52 @@ def run(args, campus: Campus) -> int:
             results = download(campus, [f["id"] for f in targets])
             _out(results, as_json, render_downloads)
             return 0 if all(r.get("local_path") for r in results) else 1
+    return 0
+
+
+def plan_command(args, campus: Campus) -> int:
+    cfg = campus.cfg
+    data = plan.build(campus.conn, campus.now(), cfg.tz, cfg.lms, cfg.passing_grade)
+    page = plan.write(cfg.data_dir, data, cfg.tz, cfg.university)
+    data["path"] = str(page)
+    if args.open:
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        try:
+            subprocess.Popen([opener, str(page)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            print(f"⚠ Couldn't open a browser: open {page} yourself.", file=sys.stderr)
+    _out(data, getattr(args, "json", False), lambda d: render_plan(d, campus))
+    return 0
+
+
+def done_command(args, campus: Campus, ids: list[int] | None) -> int:
+    conn, now, words = campus.conn, campus.now(), " ".join(args.assignment)
+    marked = queries.marked_done(conn)
+    if words.isdigit():
+        found = [queries.assignment(conn, now, int(words), ids)]
+    else:
+        found = queries.find_assignments(conn, now, words, ids)
+        if not found:
+            raise queries.NotFound(f"No assignment matches «{words}». `kampus assignments` lists them with their id.")
+        found = [f for f in found if f["match_score"] == found[0]["match_score"]]
+    fits = [f for f in found if (f["id"] in marked if args.undo else not f["submitted"])]
+    if len(fits) > 1:
+        raise UsageError("Several assignments match; run `kampus done <id>` with one of these ids:\n" + "\n".join(
+            f"  {f['id']}  {f['course']}: {f['assignment']}" for f in fits))
+    if not fits:
+        a = found[0]
+        raise UsageError(f"«{a['assignment']}» wasn't marked as handed in with `kampus done`." if args.undo else
+                         f"«{a['assignment']}» is already handed in" + (" (you marked it)." if a["id"] in marked
+                                                                       else ", the LMS says so."))
+    a = fits[0]
+    store.set_marked_submitted(conn, a["id"], not args.undo, timefmt.iso(now))
+    page = campus.refresh_plan()
+    data = {"id": a["id"], "assignment": a["assignment"], "course": a["course"], "done": not args.undo,
+            "plan_updated": page is not None}
+    _out(data, getattr(args, "json", False), lambda d: (
+        f"↩ «{d['assignment']}» ({d['course']}) is pending again." if args.undo else
+        f"✓ «{d['assignment']}» ({d['course']}) marked as handed in: it leaves your pending list, the radar and "
+        f"the plan. Only this computer knows; `kampus done {d['id']} --undo` puts it back."))
     return 0
 
 

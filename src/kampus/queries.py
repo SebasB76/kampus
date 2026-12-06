@@ -181,11 +181,16 @@ def find_assignments(conn: sqlite3.Connection, now: datetime, words: str, ids: l
             distance = abs((due - now).total_seconds()) if due else float("inf")
             scored.append((-score, distance, r, "title" if in_title else "instructions"))
     found = []
-    for _, _, r, where in sorted(scored, key=lambda item: item[:2])[:limit]:
+    for score, _, r, where in sorted(scored, key=lambda item: item[:2])[:limit]:
         material = json.loads(r["material"] or "{}")
-        found.append({**_assignment(r, now), "matched_in": where, "attachments": len(material.get("files") or [])
+        found.append({**_assignment(r, now), "matched_in": where, "match_score": -score, "attachments": len(material.get("files") or [])
                       + len(material.get("links") or [])})
     return found
+
+
+def marked_done(conn: sqlite3.Connection) -> set[int]:
+    """Assignments the student said they handed in outside the LMS (`kampus done`)."""
+    return {r[0] for r in conn.execute("SELECT assignment_id FROM marked_submitted")}
 
 
 def assignment(conn: sqlite3.Connection, now: datetime, assignment_id: int, ids: list[int] | None = None) -> dict:
