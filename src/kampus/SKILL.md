@@ -30,6 +30,7 @@ in the language the user writes in. Always pass `--json` and parse the output.
 | Calendar events and peer reviews to do | `kampus calendar --json` (`--days 30`) |
 | Forums | `kampus forums --json` |
 | Course files (the catalog, downloaded or not) | `kampus files --json` (`--course ... --name "week 3"`) |
+| Copy the course files into a folder tree of the user's own (course / week) | `kampus files mirror --json` (`--to DIR`, `--course`, `--weeks 1-6`, `--dry-run`) |
 | Download and index files | `kampus files download <id> [<id>...] --json` → `local_path` |
 | Read an indexed file | `kampus files read <id> --pages 3-6 --json` |
 | Links outside the LMS | `kampus links --json` |

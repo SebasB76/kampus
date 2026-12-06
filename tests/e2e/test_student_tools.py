@@ -36,6 +36,11 @@ video) or, in a course without them, from the term's dates; the assignments due 
 week asked it is the current one. `--exam` names the next exam and the weeks since the previous one; it is for one
 course, and a range backwards is refused. Over MCP the `week` tool answers alike, and the study guide and cheat sheet
 prompts tell the agent which tools to use.
+
+`test_mirror`: the course files land in <folder>/<course>/Week NN (or their module), downloaded as needed; a dry
+run copies nothing, files the LMS won't give are listed with why, and a second run copies nothing new. A new file
+lands on the next run, a file changed on the LMS is saved beside the old copy (which keeps the student's notes), a
+file kampus didn't put there is left alone, and another folder is a mirror of its own.
 """
 
 from __future__ import annotations
@@ -333,3 +338,45 @@ def test_week(tmp_path):
         guide = replies[2]["result"]["messages"][0]["content"]["text"]
         assert "week 3 of calculo" in guide and 'Call `week` with course "calculo" and week 3' in guide
         assert "missing course" in replies[3]["error"]["message"]
+
+
+def test_mirror(tmp_path):
+    out = tmp_path / "mirror"
+    with FakeCanvas(MANUAL) as canvas:
+        s = Student(tmp_path, canvas)
+        s.run("login", "--url", canvas.base, "--stdin", stdin=MANUAL + "\n")
+        dry = s.json("files", "mirror", "--to", str(out), "--dry-run")
+        assert len(dry["copied"]) == 8 and not out.exists()
+
+        first = s.json("files", "mirror", "--to", str(out), minutes=1)
+        calc = out / "CÁLCULO DE UNA VARIABLE - II PAO 2026"
+        chapter = calc / "Week 03" / "Capítulo 3 - Derivadas.pdf"
+        assert chapter.read_bytes()[:4] == b"%PDF"
+        assert (out / "FÍSICA I - II PAO 2026" / "Información del curso" / "Políticas del curso.pdf").exists()
+        assert (out / "FÍSICA I - II PAO 2026" / "Week 01" / "Lectura 1 - Suma de vectores.pdf").exists()
+        assert len(first["copied"]) == 5
+        assert {x["file"]: x["reason"] for x in first["skipped"]}["Stewart - Cálculo de una variable 7a ed.pdf"] \
+            .endswith("more than the limit of 200 MB (material.max_file_mb in config.toml)")
+        again = s.run("files", "mirror", "--to", str(out), minutes=2).stdout
+        assert again.startswith("Copied 0 new file(s)") and "5 already there" in again
+
+        chapter.write_bytes(chapter.read_bytes() + b"% my notes")  # the student annotated their copy
+        canvas.state = "state2"
+        s.run("sync", minutes=24 * 60)
+        second = s.json("files", "mirror", "--to", str(out), minutes=24 * 60 + 1)
+        assert {(x["folder"], x["file"]) for x in second["copied"]} == {
+            ("Other", "Sílabo MATG1049 2026-2T.pdf"), ("Week 02", "Semana 2 - Cinemática.pptx")}
+
+        canvas.state = "state3"
+        s.run("sync", minutes=2 * 24 * 60)
+        third = s.json("files", "mirror", "--to", str(out), minutes=2 * 24 * 60 + 1)
+        assert [x["target"] for x in third["updated"]] == [str(calc / "Week 03" / "Capítulo 3 - Derivadas (updated 2026-09-29).pdf")]
+        assert chapter.read_bytes().endswith(b"% my notes"), "the annotated copy is never overwritten"
+
+        mine = tmp_path / "other" / "FÍSICA I - II PAO 2026" / "Week 01" / "Lectura 1 - Suma de vectores.pdf"
+        mine.parent.mkdir(parents=True)
+        mine.write_bytes(b"the student's own file")
+        week1 = s.json("files", "mirror", "--course", "fisica", "--weeks", "1", "--to", str(tmp_path / "other"),
+                       minutes=2 * 24 * 60 + 2)
+        assert [x["file"] for x in week1["not_ours"]] == ["Lectura 1 - Suma de vectores.pdf"] and not week1["copied"]
+        assert mine.read_bytes() == b"the student's own file"

@@ -148,10 +148,15 @@ kampus standing --course calculus      # what you've secured, what's left, and w
 kampus attendance --course physics --total 32 --min 70 --absent 6   # how many more classes you can miss
 kampus files --course physics --name "week 3"
 kampus files download 12345
+kampus files mirror                    # every course file into ~/Documents/kampus/<course>/Week 03/…, only new ones
 kampus search "chain rule"             # search inside downloaded material
 ```
 
 Every command takes `--json` for agents. `kampus --help` lists them all.
+
+`files mirror` never overwrites or deletes anything in that folder: a file the LMS changed is saved beside your
+copy as «… (updated 2026-09-29).pdf», so your notes on the first one stay. `--to` picks another folder (or set
+`mirror_dir` under `[material]` in the configuration).
 
 The morning brief runs from a systemd timer on Linux (it needs `notify-send`, from libnotify) and from a
 LaunchAgent on macOS; if your computer is asleep at that hour, it shows up when it wakes. It tells what changed since
@@ -193,6 +198,7 @@ timezone = "America/Bogota"   # default: your LMS profile's; on Moodle, if you n
 
 [material]
 max_file_mb = 200             # skip larger files
+mirror_dir = "~/Documents/kampus"    # where `kampus files mirror` copies the files
 
 [storage]
 data_dir = "~/.local/share/kampus"   # the local copy and downloaded material
