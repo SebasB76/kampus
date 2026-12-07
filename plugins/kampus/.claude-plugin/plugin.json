@@ -1,6 +1,6 @@
 {
   "name": "kampus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Your university's Canvas or Moodle as tools for Claude: assignments, announcements, grades, files and their pages, what changed, what to do first. Read-only. Needs `kampus` installed and `kampus login` done.",
   "author": {
     "name": "SebasB76",

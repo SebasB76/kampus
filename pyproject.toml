@@ -1,6 +1,6 @@
 [project]
 name = "kampus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Your university's Canvas or Moodle as a CLI and an MCP server, for any agent"
 readme = "README.md"
 license = "MIT"
