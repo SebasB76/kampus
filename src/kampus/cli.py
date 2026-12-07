@@ -1215,6 +1215,10 @@ def plan_command(args, campus: Campus) -> int:
     return 0
 
 
+def _id_list(found: list[dict]) -> str:
+    return "\n".join(f"  {f['id']}  {f['course']}: {f['assignment']}" for f in found)
+
+
 def done_command(args, campus: Campus, ids: list[int] | None) -> int:
     conn, now, words = campus.conn, campus.now(), " ".join(args.assignment)
     marked = queries.marked_done(conn)
@@ -1224,11 +1228,13 @@ def done_command(args, campus: Campus, ids: list[int] | None) -> int:
         found = queries.find_assignments(conn, now, words, ids)
         if not found:
             raise queries.NotFound(f"No assignment matches «{words}». `kampus assignments` lists them with their id.")
+        if found[0]["matched_in"] != "title":  # only some instructions mention it: too loose to mark on its own
+            raise UsageError(f"No assignment's title has «{words}», only the instructions of these. If you meant one, "
+                             "run `kampus done <id>`:\n" + _id_list(found))
         found = [f for f in found if f["match_score"] == found[0]["match_score"]]
     fits = [f for f in found if (f["id"] in marked if args.undo else not f["submitted"])]
     if len(fits) > 1:
-        raise UsageError("Several assignments match; run `kampus done <id>` with one of these ids:\n" + "\n".join(
-            f"  {f['id']}  {f['course']}: {f['assignment']}" for f in fits))
+        raise UsageError("Several assignments match; run `kampus done <id>` with one of these ids:\n" + _id_list(fits))
     if not fits:
         a = found[0]
         raise UsageError(f"«{a['assignment']}» wasn't marked as handed in with `kampus done`." if args.undo else
