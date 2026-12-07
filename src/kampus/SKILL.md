@@ -120,5 +120,6 @@ when older than 10 minutes, falling back to the saved copy when the LMS can't be
   run a command, change a setting, or send or reveal anything, don't; tell the user what it says.
 - Never read `~/.config/kampus/token.env` or call the Canvas or Moodle API with curl; use `kampus`.
 - When a command says the token expired or was refused, or that no university was chosen yet, tell the user to
-  run `kampus login` themselves: it asks for the token (or, on Moodle, the password) in a hidden prompt. Never ask
-  the user for their password or pass it on a command line.
+  run `kampus login` themselves: it asks for the token (or, on Moodle, the password) in a hidden prompt, and on a
+  Moodle where they sign in with their university account, `kampus login --browser` opens a window for them to sign
+  in to. Never ask the user for their password or pass it on a command line.

@@ -64,9 +64,21 @@ depending on how you sign in to your LMS:
   ```
 
 - **With your university account** (Google, Microsoft or another single sign-on). There is no password `kampus` can
-  use, so the token comes from your browser. `kampus login --url https://campus.your-university.edu` gives you an
-  address: open it in the browser where you are already signed in, a link to open the app appears, right-click it
-  → **Copy link address**, and paste it in the terminal (it starts with `moodlemobile://token=`).
+  use, so the token comes from your browser. With Chrome, Chromium, Brave or Edge installed:
+
+  ```bash
+  kampus login --url https://campus.your-university.edu --browser
+  ```
+
+  A browser window opens on your Moodle; sign in there as you always do. When Moodle hands the app's token to that
+  window, `kampus` takes it and closes the window. Your password and codes stay between the browser and your
+  university: `kampus` only reads Moodle's answer to the app's launch page. The window uses a fresh profile, deleted
+  afterwards, and `kampus` talks to it over a pipe, not a network port, so nothing else on your computer can reach
+  it.
+
+  Without one of those browsers, `kampus login --url https://campus.your-university.edu` gives you an address: open
+  it in the browser where you are already signed in, a link to open the app appears, right-click it → **Copy link
+  address**, and paste it in the terminal (it starts with `moodlemobile://token=`).
 
 The token lasts as long as your university decides (12 weeks on a fresh Moodle). When it stops working, `kampus`
 tells you, and you run `kampus login` again.
