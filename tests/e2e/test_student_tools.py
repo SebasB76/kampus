@@ -279,6 +279,9 @@ def test_plan(tmp_path):
         assert "<script" not in html and "<b>Today</b>28 Sep" in html
         assert "<h1>Finish and hand in Deber 2: Continuidad today.</h1>" in html, "the heading is today's must-do"
 
+        loose = s.json("done", "capítulo", minutes=1, ok=False)["error"]
+        assert "No assignment's title has «capítulo»" in loose and "2003" in loose, "a word only the instructions have"
+        assert 2003 in {a["id"] for a in s.json("assignments", minutes=1)}, "…marks nothing"
         done = s.run("done", "taller", "3", minutes=1).stdout
         assert "«Taller 3: Derivadas»" in done and "kampus done 2003 --undo" in done
         assert 2003 not in {a["id"] for a in s.json("assignments", minutes=2)}
