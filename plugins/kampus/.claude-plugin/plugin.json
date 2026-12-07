@@ -1,0 +1,13 @@
+{
+  "name": "kampus",
+  "version": "0.1.0",
+  "description": "Your university's Canvas or Moodle as tools for Claude: assignments, announcements, grades, files and their pages, what changed, what to do first. Read-only. Needs `kampus` installed and `kampus login` done.",
+  "author": {
+    "name": "SebasB76",
+    "url": "https://github.com/SebasB76"
+  },
+  "homepage": "https://github.com/SebasB76/kampus",
+  "repository": "https://github.com/SebasB76/kampus",
+  "license": "MIT",
+  "keywords": ["canvas", "moodle", "lms", "university", "students"]
+}

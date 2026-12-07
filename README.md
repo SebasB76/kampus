@@ -174,6 +174,27 @@ codex mcp add kampus -- kampus mcp         # Codex
 
 In Cursor or any other client, add an MCP server with the command `kampus` and the argument `mcp`.
 
+### As a Claude Code plugin
+
+The plugin connects the same server and adds six commands. Install `kampus` and run `kampus login` first, then in
+Claude Code:
+
+```text
+/plugin marketplace add SebasB76/kampus
+/plugin install kampus@kampus
+```
+
+| Command | What it does |
+| --- | --- |
+| `/kampus:week [course] [week]` | this week (or one course's week): its material, what's due, what to do first |
+| `/kampus:new [course]` | what changed since you last asked: grades, due dates moved, announcements, files |
+| `/kampus:grades [course] [target]` | your grades and what you need on the rest to pass |
+| `/kampus:absences [course]` | how many more classes you can miss, from the count you keep |
+| `/kampus:study <course> [week]` | a study guide for a week, from the course's own files, with page citations |
+| `/kampus:review <course> [weeks]` | a one-page cheat sheet for the course's next exam |
+
+They are named in English like the rest of `kampus`, and answer in the language you write in.
+
 ### Over HTTP, for an agent that doesn't run on your computer
 
 `kampus mcp --http` serves the same tools over Streamable HTTP, at an address with a secret in it:
