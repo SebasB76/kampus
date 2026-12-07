@@ -4,7 +4,11 @@ app (checked against Moodle 5.3's public demo site):
 - `lib/ajax/service-nologin.php` gives the public config to anyone;
 - `login/token.php` trades the student's user and password for the app's token, always the same one;
 - `admin/tool/mobile/launch.php` shows a logged-in browser the `moodlemobile://token=…` link, on a site whose
-  users log in through the browser (and answers «Plugin not enabled» on one that uses the app's own form);
+  users log in through the browser (and answers «Plugin not enabled» on one that uses the app's own form); with
+  `launch="redirect"` it sends the browser there instead, under the university's own scheme, as a Moodle with
+  `forcedurlscheme` does when the launch isn't «confirmed». A browser not signed in is sent to `login/index.php`,
+  which stands in for the university's single sign-on: its page posts the student's credentials by itself, as an
+  identity provider where they are already signed in does, and sets the session (`browser_signins` counts them);
 - `webservice/rest/server.php` answers a function by name, with errors as JSON under a 200;
 - `webservice/pluginfile.php` hands out files to whoever sends the token.
 
@@ -19,9 +23,10 @@ import base64
 import hashlib
 import json
 import threading
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 import requests
 
@@ -41,7 +46,7 @@ EMPTY = {"mod_assign_get_submission_status": {"lastattempt": {"submissionsenable
 
 class FakeMoodle:
     def __init__(self, *, folder: str = "", login: int = LOGIN_FORM, mobile: bool = True,
-                 profile_timezone: str = "America/Lima"):
+                 profile_timezone: str = "America/Lima", launch: str = "page"):
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.httpd.owner = self
         port = self.httpd.server_address[1]
@@ -49,7 +54,8 @@ class FakeMoodle:
         self.folder = folder
         self.base = self.host + folder
         self.elsewhere = f"http://localhost:{port}"
-        self.login, self.mobile, self.profile_timezone = login, mobile, profile_timezone
+        self.login, self.mobile, self.profile_timezone, self.launch = login, mobile, profile_timezone, launch
+        self.browser_signins = 0
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.lock = threading.Lock()
         self.tokens = {TOKEN}
@@ -148,6 +154,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._token(form)
         if path == "/admin/tool/mobile/launch.php":
             return self._launch(query)
+        if path == "/login/index.php":
+            return self._signin(query, form)
         if path == "/webservice/rest/server.php":
             return self._function(form)
         if path.startswith("/webservice/pluginfile.php/"):
@@ -168,11 +176,34 @@ class _Handler(BaseHTTPRequestHandler):
         if moodle.login == LOGIN_FORM:
             return self._page(404, "Plugin not enabled or configured.")
         if f"MoodleSession={SESSION}" not in self.headers.get("Cookie", ""):
-            return self._send(303, b"", headers={"Location": f"{moodle.base}/login/index.php"})
+            back = quote(f"{moodle.host}{self.path}", safe="")
+            return self._send(303, b"", headers={"Location": f"{moodle.base}/login/index.php?wantsurl={back}"})
         signature = hashlib.md5(f"{moodle.base}{query.get('passport', '')}".encode()).hexdigest()
         packed = base64.b64encode(f"{signature}:::{TOKEN}:::{PRIVATE_TOKEN}".encode()).decode()
+        if moodle.launch == "redirect":
+            return self._send(303, b"", headers={"Location": f"miuniversidad://token={packed}"})
         self._page(200, f'<a id="launchapp" href="{query.get("urlscheme", "moodlemobile")}://token={packed}">'
-                        "Click here if the app does not open automatically.</a>")
+                        "Click here if the app does not open automatically.</a>"
+                        "<script>window.onload = function () { document.getElementById('launchapp').click(); };"
+                        "</script>")
+
+    def _signin(self, query: dict, form: dict):
+        """The university's single sign-on, where the student is already signed in: it posts back by itself."""
+        moodle = self.moodle
+        if self.command == "GET":
+            wants = escape(query.get("wantsurl", ""), quote=True)
+            return self._page(200, f'<form method="post"><input type="hidden" name="username" value="{USER}">'
+                                   f'<input type="hidden" name="password" value="{PASSWORD}">'
+                                   f'<input type="hidden" name="wantsurl" value="{wants}"></form>'
+                                   "<script>document.forms[0].submit();</script>")
+        if (form.get("username"), form.get("password")) != (USER, PASSWORD):
+            return self._page(403, "Invalid login")
+        with moodle.lock:
+            moodle.browser_signins += 1
+        wants = form.get("wantsurl", "")
+        if not wants.startswith(moodle.base + "/"):
+            wants = f"{moodle.base}/my/"
+        self._send(303, b"", headers={"Location": wants, "Set-Cookie": f"MoodleSession={SESSION}; Path=/; HttpOnly"})
 
     def _function(self, form: dict):
         moodle = self.moodle

@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 
 SUPPORTED_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 MAX_BODY = 1 << 20  # one JSON-RPC message from an agent is a few kilobytes
+DRAIN_LIMIT = 8 * MAX_BODY  # read past a too-large request up to here before answering; beyond, just close
 
 
 class ToolError(Exception):
@@ -241,6 +242,7 @@ class _HttpHandler(BaseHTTPRequestHandler):
             self._send(411, {"error": "Content-Length required"})
             return
         if not 0 < length <= MAX_BODY:
+            self._drain(length)
             self._send(413, {"error": "Request too large"})
             return
         try:
@@ -253,6 +255,15 @@ class _HttpHandler(BaseHTTPRequestHandler):
             self._send(202)
         else:
             self._send(200, reply)
+
+    def _drain(self, length: int) -> None:
+        """Read what the client is still sending, up to a limit, so it gets the answer instead of a broken pipe."""
+        left = min(max(length, 0), DRAIN_LIMIT)
+        while left > 0:
+            chunk = self.rfile.read(min(left, 1 << 16))
+            if not chunk:
+                break
+            left -= len(chunk)
 
     def do_GET(self):  # noqa: N802 - no server-initiated stream: this server only answers
         if not self._refuse():

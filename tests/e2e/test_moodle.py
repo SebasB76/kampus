@@ -18,19 +18,33 @@
 `login` takes the link its app launch page shows a logged-in browser; the time zone falls back to the computer's;
 a token Moodle stops accepting is reported with what to do, and a new `login` revives the account. A Moodle with
 its mobile services off is refused with the reason.
+
+`test_moodle_browser_login` (skipped without Chrome, Chromium, Brave or Edge, which it runs headless): `login
+--browser` opens the browser on the launch page, the university's sign-on signs the student in inside it, and the
+token the page hands over (as a link, or as a redirect under the university's own scheme) is saved; the password
+only ever went from the browser to the sign-on. The temporary profile is gone afterwards. A Moodle that won't let
+the app in through the browser is refused at once with the reason (the browser starting even where TMPDIR is too
+long for its socket), and so are a browser that isn't there and `--browser` beside `--username`.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
+import tempfile
 from datetime import timedelta, timezone
 from pathlib import Path
 
+import pytest
 from fake_moodle import LOGIN_BROWSER, PASSWORD, TOKEN, USER, FakeMoodle
 from test_e2e import CLI, T0, Student, at
 
+from kampus import browser_login
 from kampus import moodle as kampus_moodle
+
+BROWSER = next(filter(None, map(shutil.which, browser_login.CANDIDATES)), None)
 
 READS = {"core_webservice_get_site_info", "core_user_get_users_by_field", "core_enrol_get_users_courses",
          "core_course_get_courses_by_field", "core_course_get_contents", "core_calendar_get_calendar_events",
@@ -192,3 +206,36 @@ def test_moodle_through_the_browser(tmp_path):
         s = student(tmp_path / "b", off)
         refused = s.run("login", "--url", off.base, "--username", USER, "--stdin", stdin=PASSWORD + "\n", ok=False)
         assert "Moodle app services" in refused.stderr and not (s.home / "token.env").exists()
+
+
+@pytest.mark.skipif(BROWSER is None, reason="no Chrome, Chromium, Brave or Edge to drive")
+def test_moodle_browser_login(tmp_path):
+    for launch in ("page", "redirect"):
+        with FakeMoodle(folder="/campus", login=LOGIN_BROWSER, launch=launch) as moodle:
+            s = student(tmp_path / launch, moodle)
+            scratch = Path(tempfile.mkdtemp(dir="/tmp"))  # short: the browser keeps a Unix socket in its profile
+            s.env.update(KAMPUS_BROWSER=BROWSER, KAMPUS_BROWSER_ARGS="--headless=new", TMPDIR=str(scratch))
+            done = s.run("login", "--url", moodle.base, "--browser", "--json")
+            saved = json.loads(done.stdout)
+            assert saved["lms"] == "moodle" and saved["courses"] == 2, saved
+            assert "window opened" in done.stderr and "never sees your password" in done.stderr
+            assert (s.home / "token.env").read_text(encoding="utf-8").strip() == f"MOODLE_TOKEN={TOKEN}"
+            assert moodle.browser_signins == 1, "the student signed in inside the browser"
+            assert not list(scratch.iterdir()), "the temporary browser profile is deleted"
+            scratch.rmdir()
+            assert s.json("assignments"), launch
+            assert set(moodle.calls) <= READS and not moodle.tokens_in_urls and not moodle.leaks
+
+    with FakeMoodle() as form:  # signs in with its own form: no token for a browser
+        s = student(tmp_path / "form", form)
+        long_tmp = tmp_path / ("a-temporary-folder-whose-path-is-longer-than-a-unix-socket-can-take-" * 2)
+        long_tmp.mkdir()
+        s.env.update(KAMPUS_BROWSER=BROWSER, KAMPUS_BROWSER_ARGS="--headless=new", TMPDIR=str(long_tmp))
+        refused = s.run("login", "--url", form.base, "--browser", ok=False)
+        assert "answered without a token (HTTP 404)" in refused.stderr and "--username" in refused.stderr
+        assert not (s.home / "token.env").exists()
+
+        s.env["KAMPUS_BROWSER"] = os.path.join(str(tmp_path), "no-such-browser")
+        assert "isn't there" in s.run("login", "--url", form.base, "--browser", ok=False).stderr
+        both = s.run("login", "--url", form.base, "--browser", "--username", USER, ok=False)
+        assert "leave out `--username`" in both.stderr

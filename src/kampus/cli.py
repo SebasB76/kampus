@@ -1,7 +1,8 @@
 """`kampus`: your university's LMS (its Canvas or its Moodle) from the terminal, or as tools for any agent.
 
     kampus login                    pick your university and connect your account: a Canvas token, or on Moodle
-                                  your user and password (--username) or the link its app launch page gives
+                                  your user and password (--username), a browser window you sign in to
+                                  (--browser) or the link its app launch page gives
                                   (--university "name" or --url https://lms.your-university.edu skip the question)
     kampus status                   the token, its renewal, and the last read of the LMS
     kampus renew [--install | --uninstall]
@@ -44,8 +45,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, changes, grading, materials, moodle, moodle_sync, ocr,
-                    mirror, plan, planner, queries, renewal, schedule, search, timefmt, universities, week)
+from kampus import (PAUSED_KEY, REFUSED_KEY, Campus, attendance, brief, browser_login, changes, grading, materials,
+                    mirror, moodle, moodle_sync, ocr, plan, planner, queries, renewal, schedule, search, timefmt,
+                    universities, week)
 from kampus.canvas import CanvasClient, CanvasError, InvalidTokenError
 from kampus.config import (MOODLE, TOKEN_KEY, ConfigError, canvas_token, load_config, local_timezone, now_utc,
                          save_university, saved_university, secrets_path, update_secret_values)
@@ -59,6 +61,7 @@ MOODLE_BROWSER_STEPS = """{host} signs you in with your university account, so t
      {launch}
   3. A link to open the app shows up ("Click here if the app does not open automatically", or its translation).
      Right-click it → "Copy link address". It starts with moodlemobile://token=
+  (With Chrome, Chromium, Brave or Edge installed, `kampus login --browser` does this for you.)
 """
 
 
@@ -89,6 +92,9 @@ def build_parser() -> argparse.ArgumentParser:
                                      "e.g. https://lms.your-university.edu")
     p.add_argument("--username", dest="username",
                    help="Moodle only: sign in with your username and password (the password is never saved)")
+    p.add_argument("--browser", action="store_true",
+                   help="Moodle only: sign in with your university account in a browser window kampus opens, and "
+                        "take the app's token from it (needs Chrome, Chromium, Brave or Edge)")
     p.add_argument("--stdin", action="store_true",
                    help="read the token (or, with --username, the password) from standard input instead of asking")
     p.add_argument("--no-schedule", dest="no_schedule", action="store_true",
@@ -852,6 +858,10 @@ def _moodle_token(args, cfg, site: dict) -> str:
     """The app's token, by whichever way this student can get one. A password is asked for here, exchanged and
     dropped: only the token is ever kept."""
     host = urlsplit(cfg.url).netloc
+    if args.browser:
+        if args.username or args.stdin:
+            raise UsageError("`--browser` signs you in in the browser: leave out `--username` and `--stdin`.")
+        return browser_login.token(cfg.url, site, say=lambda text: print(text, file=sys.stderr, flush=True))
     if args.username:
         try:
             password = sys.stdin.readline().rstrip("\n") if args.stdin else getpass.getpass(
@@ -934,8 +944,9 @@ def login(args) -> int:
     cfg = load_config()
     if cfg.lms == MOODLE:
         return moodle_login(args, cfg)
-    if args.username:
-        raise UsageError("`--username` is for Moodle. Canvas uses a token: run `kampus login` without it.")
+    if args.username or args.browser:
+        flag = "--username" if args.username else "--browser"
+        raise UsageError(f"`{flag}` is for Moodle. Canvas uses a token: run `kampus login` without it.")
     try:
         token = sys.stdin.readline() if args.stdin else getpass.getpass(
             f"Paste your Canvas token ({urlsplit(cfg.canvas_url).netloc} → Account → Settings → "
