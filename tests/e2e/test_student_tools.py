@@ -197,6 +197,10 @@ def test_radar(tmp_path):
         assert "lunes 5 de octubre" in physics["unconfirmed_dates"][0]["says"]
         text = s.run("radar", "--course", "fisica", minutes=later + 1).stdout
         assert text.startswith("⏰ Behind") and "check them" in text
+        overdue = {a["id"] for a in s.json("assignments", "--course", "fisica", minutes=later + 1)}
+        assert 3006 in overdue and 3006 in {i["id"] for i in physics["items"]}, \
+            "overdue for 12 days, but the LMS still takes it until Oct 20: it stays pending"
+        assert 3007 not in overdue, "overdue as long and already closed: it leaves"
 
         s.run("attendance", "--course", "fisica", "--total", "10", "--min", "80", "--absent", "3", minutes=later + 2)
         tool, = mcp(s, later + 3, ("radar", {"days": 7}))
