@@ -30,7 +30,7 @@ QUIZ_JOIN = "LEFT JOIN quizzes q ON q.assignment_id = a.id"
 CANVAS_SUBMISSION, EXTERNAL_SUBMISSION, SCHEDULED_EVENT, UNKNOWN = (
     "canvas_submission", "external_submission", "scheduled_event", "unknown")
 DELIVERIES = (CANVAS_SUBMISSION, EXTERNAL_SUBMISSION, SCHEDULED_EVENT, UNKNOWN)
-DELIVERY_LABEL = {CANVAS_SUBMISSION: "handed in on the LMS", EXTERNAL_SUBMISSION: "handed in outside the LMS",
+DELIVERY_LABEL = {CANVAS_SUBMISSION: "hand it in on the LMS", EXTERNAL_SUBMISSION: "hand it in outside the LMS",
                   SCHEDULED_EVENT: "in person: nothing to upload",
                   UNKNOWN: "the LMS doesn't say how it's handed in"}
 # Over the folded instructions. Canvas itself appends «(Enlaces a un sitio externo.)» to a link that leaves the LMS.
