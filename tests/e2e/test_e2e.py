@@ -81,6 +81,10 @@ def test_student_path(tmp_path):
         assert {"course", "assignment", "due", "late", "points", "url"} <= set(pending[0])
         grades = s.json("grades")
         assert grades and {"course", "current_score", "assignments"} <= set(grades[0])
+        links = {link["url"]: link["title"] for link in s.json("links")}
+        guide = next(title for url, title in links.items() if "1GuiaLaboratorioE2E" in url)
+        assert guide == "guía del laboratorio 1", "without the note Canvas adds for screen readers"
+        assert not any("campus-anterior" in url for url in links), "an empty anchor nobody sees is not a link"
 
         files = s.json("files", "--course", "calculo")
         assert any(f["id"] == 5001 for f in files), [f["id"] for f in files]

@@ -52,6 +52,7 @@ log = logging.getLogger(__name__)
 ASKS_SCAN = re.compile(r"escane|scann|a mano|manuscrit|fotograf", re.IGNORECASE)
 
 HIDDEN = (401, 403, 404)  # a tab or a file this student cannot see: not a failure
+PAGE_LINKS_PARSER = "2"
 PAGE_REFRESH = timedelta(days=1)  # a Page read through a link, when the course hides its Pages list
 UNREACHABLE_RETRY = timedelta(days=7)
 MODULE_FILES_RECHECK = timedelta(days=1)  # a file a module lists, already in the catalog: re-read once a day
@@ -765,6 +766,9 @@ def sync(conn: sqlite3.Connection, client, cfg: CoreConfig, now: datetime, *,
     MoodleClient, and the syncer that matches it fills the same store. Caller holds `store.sync_lock`. `budget`:
     how many reads the catalog may spend following links (None: as many as it needs)."""
     first = get_meta(conn, "initialized") is None
+    if get_meta(conn, "page_links_parser") != PAGE_LINKS_PARSER:
+        conn.execute("UPDATE pages SET updated_at = NULL, fetched_at = '1970-01-01T00:00:00Z'")
+        set_meta(conn, "page_links_parser", PAGE_LINKS_PARSER)
     report = SyncReport(first_sync=first)
     s = _syncer(conn, client, cfg, now, budget)
     courses = s.courses()
