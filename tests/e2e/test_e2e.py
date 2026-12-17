@@ -46,7 +46,7 @@ class Student:
                 f'[canvas]\nurl = "{canvas.base}"\ntoken_lifetime_minutes = {token_lifetime_minutes}\n'
                 '[general]\ntimezone = "America/Guayaquil"\n', encoding="utf-8")
         self.env = {**os.environ, "KAMPUS_HOME": str(self.home), "KAMPUS_DATA": str(tmp / "data"),
-                    "KAMPUS_DIRECTORY": canvas.base}
+                    "KAMPUS_DIRECTORY": canvas.base, "XDG_CONFIG_HOME": str(tmp / "xdg")}
 
     def run(self, *args: str, minutes: int = 0, stdin: str = "", ok: bool = True) -> subprocess.CompletedProcess:
         done = subprocess.run([CLI, *args], input=stdin, capture_output=True, text=True, timeout=120,
