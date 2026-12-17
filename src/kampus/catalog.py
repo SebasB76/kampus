@@ -49,6 +49,7 @@ def clean_title(value: str | None) -> str | None:
 ANCHOR = re.compile(r"""<a\b([^>]*)>(.*?)</a>""", re.I | re.S)
 IFRAME = re.compile(r"""<iframe\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", re.I)
 HREF = re.compile(r"""\bhref\s*=\s*["']([^"']+)["']""", re.I)
+OUTSIDE_NOTE = re.compile(r"\s*\((?:Enlaces a un sitio externo|Links to an external site)\.?\)", re.I)
 FILE_PATH = re.compile(r"^(?:/api/v1)?(?:/courses/(\d+))?/files/(\d+)(?:/|$)")
 PAGE_PATH = re.compile(r"^(?:/api/v1)?/courses/(\d+)/pages/([^/?#]+)")
 IMAGE_NAME = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp)$", re.I)
@@ -82,7 +83,7 @@ def refs(body: str | None, canvas_url: str) -> Refs:
         if not match:
             continue
         url = html.unescape(match[1]).strip()
-        text = re.sub(r"\s+", " ", html_to_text(inner)).strip()
+        text = OUTSIDE_NOTE.sub("", re.sub(r"\s+", " ", html_to_text(inner))).strip()
         parts = urlsplit(url)
         if parts.scheme in ("", "http", "https") and parts.netloc in ("", canvas.netloc):
             if file := FILE_PATH.match(parts.path):
@@ -91,7 +92,7 @@ def refs(body: str | None, canvas_url: str) -> Refs:
             elif page := PAGE_PATH.match(parts.path):
                 pages.setdefault((int(page[1]), page[2]), None)
             continue
-        if parts.scheme in ("http", "https") and parts.netloc:
+        if parts.scheme in ("http", "https") and parts.netloc and (text or "<img" in inner.lower()):
             links.setdefault(url, text or url)
     for src in IFRAME.findall(body):
         url = html.unescape(src).strip()
