@@ -190,8 +190,9 @@ def test_radar(tmp_path):
         later = 2 * 24 * 60 + 210  # Wednesday 10:00
         s.run("sync", minutes=later)
         physics = s.json("radar", "--course", "fisica", minutes=later + 1)
-        assert physics["status"]["state"] == "behind" and "Taller 2: Movimiento parabólico" in physics["status"]["action"]
-        assert physics["most_urgent"]["late"] and physics["most_urgent"]["title"] == "Taller 2: Movimiento parabólico"
+        assert physics["status"]["state"] == "behind" and "Control de lectura 1" in physics["status"]["action"]
+        assert physics["most_urgent"]["late"] and physics["most_urgent"]["title"] == "Control de lectura 1", \
+            "the heaviest overdue work first, as the status says, even when lighter work is overdue more recently"
         assert [(u["date"], u["announcement"]) for u in physics["unconfirmed_dates"]] == [
             ("2026-10-05", "Lección 2 y laboratorio")], "«el viernes 2» matches the lab report due that day"
         assert "lunes 5 de octubre" in physics["unconfirmed_dates"][0]["says"]

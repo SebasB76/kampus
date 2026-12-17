@@ -99,11 +99,11 @@ def due_items(conn: sqlite3.Connection, now: datetime, ids: list[int] | None, da
 
 
 def _urgency(item: dict, now: datetime) -> tuple:
-    """Overdue first (the most recent first: it is the likeliest still taken); then hours left, each point of the
-    final grade an item is worth pulling it two hours ahead, a day at most."""
+    """Overdue first (the heaviest first, then the most recent); then hours left, each point of the final grade an
+    item is worth pulling it two hours ahead, a day at most."""
     hours = (timefmt.parse(item["due"]) - now).total_seconds() / 3600
     if item["late"]:
-        return (0, -hours)
+        return (0, -(item["weight"] or 0), -hours)
     return (1, hours - min(2 * (item["weight"] or 0), 24))
 
 
@@ -232,7 +232,7 @@ def status(conn: sqlite3.Connection, now: datetime, tz: ZoneInfo, items: list[di
                 "action": f"Talk to the instructor of {course} this week: ask about make-up work or an improvement exam."}
     late = [i for i in items if i["late"]]
     if late:
-        worst = max(late, key=lambda i: (i["weight"] or 0, i["due"]))
+        worst = min(late, key=lambda i: _urgency(i, now))
         return {"state": "behind", "label": "behind", "reason": f"{len(late)} overdue",
                 "action": f"Hand in {worst['title']} ({worst['course']}) today; it was due "
                           f"{timefmt.until(worst['due'], now)}."}
