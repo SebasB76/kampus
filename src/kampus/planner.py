@@ -61,7 +61,7 @@ def _local_day(value: str | None, tz: ZoneInfo) -> date | None:
 
 
 def due_items(conn: sqlite3.Connection, now: datetime, ids: list[int] | None, days: int, lms: str) -> list[dict]:
-    """Everything due from a week ago (overdue work) to `days` ahead, soonest first, each with its weight in the
+    """Everything due from a week ago (or earlier, while the LMS still takes it) to `days` ahead, soonest first, each with its weight in the
     final grade where it can be worked out: points of the final 100, with the work the LMS holds now (when a weighted
     group gets more work later, each item in it weighs less, so it is an upper bound)."""
     items = []

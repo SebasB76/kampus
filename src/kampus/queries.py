@@ -131,8 +131,8 @@ def assignments_between(conn: sqlite3.Connection, now: datetime, start: datetime
 
 def pending(conn: sqlite3.Connection, now: datetime, ids: list[int] | None = None, *,
             days: int | None = None, overdue_days: int = 7) -> list[dict]:
-    """Not-yet-submitted assignments ordered by due date: recently overdue first, then
-    upcoming, then the ones with no due date."""
+    """Not-yet-submitted assignments ordered by due date: overdue first (of the last week, or older while the LMS
+    still takes them), then upcoming, then the ones with no due date."""
     extra, params = _course_filter(ids, "a.course_id")
     since = timefmt.iso(now - timedelta(days=overdue_days))
     until = timefmt.iso(now + timedelta(days=days)) if days is not None else None
@@ -140,9 +140,9 @@ def pending(conn: sqlite3.Connection, now: datetime, ids: list[int] | None = Non
         f"""SELECT a.*, c.name AS course_name, {DONE_SQL} AS done, {QUIZ_SQL} FROM assignments a
             JOIN courses c ON c.id = a.course_id {QUIZ_JOIN}
             WHERE a.active = 1 AND c.active = 1 AND NOT {DONE_SQL}
-              AND (a.due_at IS NULL OR a.due_at >= ?){' AND a.due_at < ?' if until else ''}{extra}
+              AND (a.due_at IS NULL OR a.due_at >= ? OR a.lock_at > ?){' AND a.due_at < ?' if until else ''}{extra}
             ORDER BY a.due_at IS NULL, a.due_at, c.name""",
-        [since, *([until] if until else []), *params],
+        [since, timefmt.iso(now), *([until] if until else []), *params],
     ).fetchall()
     tasks = [_assignment(r, now) for r in rows]
     # A paper exam from yesterday is not "pending"; a lab handed in on another platform still is.
