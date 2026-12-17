@@ -491,7 +491,7 @@
     "due_at": "2026-09-18T04:59:59Z",
     "unlock_at": null,
     "lock_at": "2026-10-20T04:59:59Z",
-    "points_possible": 2,
+    "points_possible": 15,
     "grading_type": "points",
     "assignment_group_id": 1021,
     "grading_standard_id": null,
