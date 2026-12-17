@@ -202,6 +202,9 @@ def test_radar(tmp_path):
         assert 3006 in overdue and 3006 in {i["id"] for i in physics["items"]}, \
             "overdue for 12 days, but the LMS still takes it until Oct 20: it stays pending"
         assert 3007 not in overdue, "overdue as long and already closed: it leaves"
+        listed = s.run("assignments", "--course", "fisica", minutes=later + 1).stdout
+        assert "Control de lectura 1 [LATE, hand it in outside the LMS]" in listed, \
+            "done on Perusall: where it goes, not a claim that it was handed in"
 
         s.run("attendance", "--course", "fisica", "--total", "10", "--min", "80", "--absent", "3", minutes=later + 2)
         tool, = mcp(s, later + 3, ("radar", {"days": 7}))
